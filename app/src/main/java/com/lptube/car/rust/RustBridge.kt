@@ -1,0 +1,307 @@
+package com.lptube.car.rust
+
+import android.content.Context
+import com.lptube.car.data.MediaTrack
+import com.lptube.car.data.SourceType
+import com.lptube.car.data.StorageOrigin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.nio.ByteBuffer
+
+data class GoogleAuthStatus(
+    val signedIn: Boolean,
+    val status: String,
+    val accountName: String,
+    val accountEmail: String,
+    val message: String
+)
+
+data class GoogleDeviceCode(
+    val deviceCode: String,
+    val userCode: String,
+    val verificationUrl: String,
+    val expiresIn: Int,
+    val intervalSec: Int,
+    val qrSize: Int,
+    val qrBits: String
+)
+
+data class ResolvedYtStream(
+    val videoId: String,
+    val title: String,
+    val author: String,
+    val durationSec: Long,
+    val primaryUrl: String,
+    val secondaryAudioUrl: String?,
+    val mimeType: String,
+    val userAgent: String,
+    val qualityLabel: String,
+    val isHls: Boolean,
+    val isAudioOnly: Boolean
+)
+
+data class NativeStreamHandle(
+    val handle: Long,
+    val remainingLength: Long
+)
+
+object RustBridge {
+    @Volatile
+    private var libraryLoaded = false
+
+    @Volatile
+    private var initialized = false
+
+    var loadErrorMessage: String? = null
+        private set
+
+    private fun loadLibraryIfNeeded(): Boolean {
+        if (libraryLoaded) return true
+        synchronized(this) {
+            if (libraryLoaded) return true
+            return try {
+                System.loadLibrary("lptube_core")
+                libraryLoaded = true
+                true
+            } catch (t: Throwable) {
+                loadErrorMessage = t.message ?: "Không thể nạp thư viện liblptube_core.so"
+                false
+            }
+        }
+    }
+
+    fun ensureInitialized(context: Context): Boolean {
+        if (initialized) return true
+        if (!loadLibraryIfNeeded()) return false
+        synchronized(this) {
+            if (initialized) return true
+            return try {
+                jniInit(context.filesDir.absolutePath)
+                initialized = true
+                true
+            } catch (t: Throwable) {
+                loadErrorMessage = t.message
+                false
+            }
+        }
+    }
+
+    val isAvailable: Boolean
+        get() = initialized
+
+    // ========================================================================
+    // Coroutine Safe API Wrappers
+    // ========================================================================
+
+    suspend fun getAuthStatus(): Result<GoogleAuthStatus> = withContext(Dispatchers.IO) {
+        if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
+        parseEnvelope(jniGetAuthStatus()) { data -> parseAuthStatus(data) }
+    }
+
+    suspend fun setCustomOAuth(clientId: String, clientSecret: String): Result<Boolean> =
+        withContext(Dispatchers.IO) {
+            if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
+            parseEnvelope(jniSetCustomOAuth(clientId, clientSecret)) { true }
+        }
+
+    suspend fun startGoogleLogin(): Result<GoogleDeviceCode> = withContext(Dispatchers.IO) {
+        if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
+        parseEnvelope(jniStartGoogleLogin()) { d ->
+            GoogleDeviceCode(
+                deviceCode = d.getString("deviceCode"),
+                userCode = d.getString("userCode"),
+                verificationUrl = d.optString("verificationUrl", "https://www.google.com/device"),
+                expiresIn = d.optInt("expiresIn", 900),
+                intervalSec = d.optInt("interval", 5).coerceAtLeast(3),
+                qrSize = d.getInt("qrSize"),
+                qrBits = d.getString("qrBits")
+            )
+        }
+    }
+
+    suspend fun pollGoogleLogin(deviceCode: String): Result<GoogleAuthStatus> =
+        withContext(Dispatchers.IO) {
+            if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
+            parseEnvelope(jniPollGoogleLogin(deviceCode)) { data -> parseAuthStatus(data) }
+        }
+
+    suspend fun logoutGoogle(): Result<GoogleAuthStatus> = withContext(Dispatchers.IO) {
+        if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
+        parseEnvelope(jniLogoutGoogle()) { data -> parseAuthStatus(data) }
+    }
+
+    suspend fun searchYouTube(query: String): Result<List<MediaTrack>> =
+        withContext(Dispatchers.IO) {
+            if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
+            parseArrayEnvelope(jniSearchYouTube(query))
+        }
+
+    suspend fun fetchYouTubeFeed(feedKind: String): Result<List<MediaTrack>> =
+        withContext(Dispatchers.IO) {
+            if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
+            parseArrayEnvelope(jniFetchYouTubeFeed(feedKind))
+        }
+
+    suspend fun resolveStream(
+        videoId: String,
+        audioOnly: Boolean,
+        maxHeight: Int
+    ): Result<ResolvedYtStream> = withContext(Dispatchers.IO) {
+        if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
+        parseEnvelope(jniResolveStream(videoId, audioOnly, maxHeight)) { d ->
+            val secUrl = d.optString("secondaryAudioUrl", "")
+            ResolvedYtStream(
+                videoId = d.optString("videoId", videoId),
+                title = d.optString("title", "YouTube"),
+                author = d.optString("author", "YouTube"),
+                durationSec = d.optLong("durationSec", 0L),
+                primaryUrl = d.getString("primaryUrl"),
+                secondaryAudioUrl = secUrl.takeIf { it.isNotBlank() && it != "null" },
+                mimeType = d.optString("mimeType", "audio/mp4"),
+                userAgent = d.optString("userAgent", "Mozilla/5.0"),
+                qualityLabel = d.optString("qualityLabel", "YT"),
+                isHls = d.optBoolean("isHls", false),
+                isAudioOnly = d.optBoolean("isAudioOnly", audioOnly)
+            )
+        }
+    }
+
+    fun openNativeStream(
+        url: String,
+        userAgent: String,
+        startOffset: Long,
+        requestedLength: Long
+    ): NativeStreamHandle {
+        check(initialized) { notReadyMsg() }
+        val res = parseEnvelope(jniStreamOpen(url, userAgent, startOffset, requestedLength)) { d ->
+            NativeStreamHandle(
+                handle = d.getLong("handle"),
+                remainingLength = d.getLong("length")
+            )
+        }
+        return res.getOrThrow()
+    }
+
+    fun readNativeStream(handle: Long, directBuf: ByteBuffer, offset: Int, length: Int): Int {
+        if (!initialized) return -2
+        return jniStreamReadDirect(handle, directBuf, offset, length)
+    }
+
+    fun closeNativeStream(handle: Long) {
+        if (initialized && handle > 0L) {
+            jniStreamClose(handle)
+        }
+    }
+
+    suspend fun fetchImageBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
+        if (!initialized || url.isBlank()) return@withContext null
+        runCatching { jniFetchBytes(url) }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun notReadyMsg(): String =
+        loadErrorMessage ?: "Lõi Rust chưa sẵn sàng trên thiết bị này"
+
+    private fun parseAuthStatus(d: JSONObject): GoogleAuthStatus = GoogleAuthStatus(
+        signedIn = d.optBoolean("signedIn", false),
+        status = d.optString("status", "signed_out"),
+        accountName = d.optString("accountName", ""),
+        accountEmail = d.optString("accountEmail", ""),
+        message = d.optString("message", "")
+    )
+
+    private inline fun <T> parseEnvelope(raw: String, mapper: (JSONObject) -> T): Result<T> =
+        runCatching {
+            val root = JSONObject(raw)
+            if (!root.optBoolean("ok", false)) {
+                throw IllegalStateException(root.optString("error", "Lỗi không xác định từ Rust"))
+            }
+            mapper(root.getJSONObject("data"))
+        }
+
+    private fun parseArrayEnvelope(raw: String): Result<List<MediaTrack>> = runCatching {
+        val root = JSONObject(raw)
+        if (!root.optBoolean("ok", false)) {
+            throw IllegalStateException(root.optString("error", "Lỗi tải dữ liệu YouTube"))
+        }
+        val arr = root.getJSONArray("data")
+        val list = ArrayList<MediaTrack>(arr.length())
+        for (i in 0 until arr.length()) {
+            val item = arr.getJSONObject(i)
+            val itemType = item.optString("itemType", "video")
+            val id = item.optString("id")
+            if (id.isBlank()) continue
+            list.add(
+                MediaTrack(
+                    id = "yt_${itemType}_$id",
+                    title = item.optString("title", "YouTube"),
+                    subtitle = item.optString("subtitle", "YouTube"),
+                    durationText = item.optString("durationText", "YT"),
+                    durationSec = item.optLong("durationSec", 0L),
+                    uriOrVideoId = id,
+                    thumbnailUrl = item.optString("thumbnailUrl", ""),
+                    sourceType = if (itemType == "playlist") {
+                        SourceType.YOUTUBE_PLAYLIST
+                    } else {
+                        SourceType.YOUTUBE_VIDEO
+                    },
+                    storageOrigin = StorageOrigin.YOUTUBE,
+                    isLive = item.optBoolean("isLive", false)
+                )
+            )
+        }
+        list
+    }
+
+    // ========================================================================
+    // Native JNI bindings implemented in rust/src/lib.rs
+    // ========================================================================
+    @JvmStatic
+    private external fun jniInit(storageDir: String): String
+
+    @JvmStatic
+    private external fun jniGetAuthStatus(): String
+
+    @JvmStatic
+    private external fun jniSetCustomOAuth(clientId: String, clientSecret: String): String
+
+    @JvmStatic
+    private external fun jniStartGoogleLogin(): String
+
+    @JvmStatic
+    private external fun jniPollGoogleLogin(deviceCode: String): String
+
+    @JvmStatic
+    private external fun jniLogoutGoogle(): String
+
+    @JvmStatic
+    private external fun jniSearchYouTube(query: String): String
+
+    @JvmStatic
+    private external fun jniFetchYouTubeFeed(feedKind: String): String
+
+    @JvmStatic
+    private external fun jniResolveStream(videoId: String, audioOnly: Boolean, maxHeight: Int): String
+
+    @JvmStatic
+    private external fun jniStreamOpen(
+        url: String,
+        userAgent: String,
+        startOffset: Long,
+        requestedLength: Long
+    ): String
+
+    @JvmStatic
+    private external fun jniStreamReadDirect(
+        handle: Long,
+        directBuf: ByteBuffer,
+        offset: Int,
+        length: Int
+    ): Int
+
+    @JvmStatic
+    private external fun jniStreamClose(handle: Long)
+
+    @JvmStatic
+    private external fun jniFetchBytes(url: String): ByteArray?
+}

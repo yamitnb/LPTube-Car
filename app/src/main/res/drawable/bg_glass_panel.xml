@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Outer Specular Edge -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="18dp" />
+            <gradient
+                android:angle="270"
+                android:startColor="@color/car_specular"
+                android:endColor="@color/car_border" />
+        </shape>
+    </item>
+    <!-- Inner Obsidian Glass Surface -->
+    <item
+        android:left="1dp"
+        android:top="1dp"
+        android:right="1dp"
+        android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="17dp" />
+            <gradient
+                android:angle="270"
+                android:startColor="@color/car_glass_top"
+                android:endColor="@color/car_glass_bottom" />
+        </shape>
+    </item>
+</layer-list>

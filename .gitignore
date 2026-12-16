@@ -1,0 +1,15 @@
+# Rust build artifacts
+rust/target/
+
+# Android / Gradle build artifacts
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Keystore secrets (generated in CI or local)
+*.jks
+*.keystore

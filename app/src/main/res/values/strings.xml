@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LPTube Car</string>
+    <string name="nav_usb">USB &amp; Máy</string>
+    <string name="nav_youtube">YouTube</string>
+    <string name="nav_subs">Kênh ĐK</string>
+    <string name="nav_playlists">Playlist</string>
+    <string name="google_sign_in">Đăng nhập</string>
+    <string name="mode_audio_only">Chỉ Nhạc</string>
+    <string name="mode_video">Video</string>
+    <string name="voice_search">Giọng nói</string>
+    <string name="search_hint_usb">Tìm nhạc MP3, video MP4 trong USB &amp; bộ nhớ xe...</string>
+    <string name="search_hint_yt">Tìm bài hát, MV, kênh YouTube...</string>
+    <string name="ducking_alert">Bản đồ đang đọc chỉ dẫn · Hạ nhạc 25%</string>
+    <string name="open_external_file">Mở File</string>
+</resources>

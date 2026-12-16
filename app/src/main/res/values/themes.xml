@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.LPTubeCar" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/car_sport_red</item>
+        <item name="colorPrimaryDark">@color/car_status_bg</item>
+        <item name="colorAccent">@color/car_sport_red</item>
+        <item name="android:windowBackground">@color/car_bg</item>
+        <item name="android:statusBarColor">@color/car_status_bg</item>
+        <item name="android:navigationBarColor">@color/car_status_bg</item>
+        <item name="android:textColorPrimary">@color/car_text_primary</item>
+        <item name="android:textColorSecondary">@color/car_text_secondary</item>
+    </style>
+</resources>

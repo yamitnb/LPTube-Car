@@ -1,0 +1,133 @@
+name: Build LPTube Car APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Rust NDK (API 23) & Sign Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK & NDK r26d
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android Platform 35 & NDK 26.3
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
+
+      - name: Install Rust Toolchain (ARMv7 32-bit & ARM64 64-bit Android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-linux-androideabi,aarch64-linux-android
+
+      - name: Cache Rust Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - name: Install cargo-ndk binary
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Run Rust Core Unit Tests
+        working-directory: rust
+        run: cargo test
+
+      - name: Cross-compile liblptube_core.so targeting Android 6.0 (API Level 23)
+        working-directory: rust
+        run: |
+          cargo ndk \
+            -t armeabi-v7a \
+            -t arm64-v8a \
+            -p 23 \
+            -o ../app/src/main/jniLibs \
+            build --release
+          ls -lh ../app/src/main/jniLibs/*/liblptube_core.so
+
+      - name: Prepare Release Signing Keystore (v1 + v2 APK Signature for Android 6+)
+        env:
+          SECRET_KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KS_FILE="$RUNNER_TEMP/lptube-release.jks"
+          if [ -n "$SECRET_KS_B64" ]; then
+            echo "$SECRET_KS_B64" | base64 --decode > "$KS_FILE"
+            echo "KEYSTORE_PATH=$KS_FILE" >> $GITHUB_ENV
+            echo "KEYSTORE_PASSWORD=$SECRET_KS_PASS" >> $GITHUB_ENV
+            echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> $GITHUB_ENV
+            echo "KEY_PASSWORD=$SECRET_KEY_PASS" >> $GITHUB_ENV
+          else
+            keytool -genkeypair \
+              -v \
+              -keystore "$KS_FILE" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias lptubecar \
+              -storepass lptubecar123 \
+              -keypass lptubecar123 \
+              -dname "CN=LPTube Car, OU=Automotive, O=LPTube, L=Hanoi, C=VN"
+            echo "KEYSTORE_PATH=$KS_FILE" >> $GITHUB_ENV
+            echo "KEYSTORE_PASSWORD=lptubecar123" >> $GITHUB_ENV
+            echo "KEY_ALIAS=lptubecar" >> $GITHUB_ENV
+            echo "KEY_PASSWORD=lptubecar123" >> $GITHUB_ENV
+          fi
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Assemble Minified & Signed Release APKs
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Collect & Rename Output APKs
+        run: |
+          mkdir -p dist
+          OUT_DIR="app/build/outputs/apk/release"
+          ls -lh "$OUT_DIR"
+          for f in "$OUT_DIR"/*.apk; do
+            case "$f" in
+              *armeabi-v7a*) cp "$f" "dist/LPTube-Car-armeabi-v7a-android6.apk" ;;
+              *arm64-v8a*)   cp "$f" "dist/LPTube-Car-arm64-v8a.apk" ;;
+              *universal*)   cp "$f" "dist/LPTube-Car-universal.apk" ;;
+              *)             cp "$f" "dist/$(basename "$f")" ;;
+            esac
+          done
+          ls -lh dist/
+
+      - name: Upload LPTube Car APKs to GitHub Actions Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: LPTube-Car-APK
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish GitHub Release (when pushing a v* tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          generate_release_notes: true
