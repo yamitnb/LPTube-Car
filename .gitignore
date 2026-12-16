@@ -10,6 +10,8 @@ local.properties
 .idea/
 .DS_Store
 
-# Keystore secrets (generated in CI or local)
+# Keystore secrets & local APK dist folder
 *.jks
 *.keystore
+dist/
+
