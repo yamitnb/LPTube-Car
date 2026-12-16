@@ -140,7 +140,7 @@ class CarPlaybackService : MediaSessionService() {
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_MAY_DUCK -> {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 // VietMap / Google Maps voice alert: smoothly duck music to 25% without stopping!
                 exoPlayer?.volume = NAV_DUCK_VOLUME
                 PlaybackCoordinator.updateState { it.copy(isDuckedByNav = true) }
