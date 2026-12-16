@@ -48,6 +48,19 @@
             android:textStyle="bold"
             android:visibility="gone" />
 
+        <TextView
+            android:id="@+id/txtDownloadHud"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="Đang tải..."
+            android:textColor="@color/car_sport_red"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <View
             android:layout_width="0dp"
             android:layout_height="1dp"
@@ -421,6 +434,34 @@
                     android:textSize="11sp" />
             </LinearLayout>
 
+            <LinearLayout
+                android:id="@+id/btnDownloadCurrent"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_sport_red_button"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:visibility="gone">
+                <ImageView
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_download" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:text="Tải"
+                    android:textColor="@color/car_text_primary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
             <TextView
                 android:id="@+id/btnQualityCycle"
                 android:layout_width="wrap_content"
@@ -669,6 +710,18 @@
                     android:paddingStart="12dp"
                     android:paddingEnd="12dp"
                     android:text="Chỉ MP4"
+                    android:textColor="@color/car_text_secondary"
+                    android:textSize="11sp" />
+                <TextView
+                    android:id="@+id/chipFilter6"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_chip_idle"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="Đã tải"
                     android:textColor="@color/car_text_secondary"
                     android:textSize="11sp" />
             </LinearLayout>

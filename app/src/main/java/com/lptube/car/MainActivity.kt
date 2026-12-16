@@ -33,6 +33,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lptube.car.data.CarThemePalette
 import com.lptube.car.data.MediaTrack
+import com.lptube.car.data.OfflineDownloadManager
 import com.lptube.car.data.ResumeStateStore
 import com.lptube.car.data.SourceType
 import com.lptube.car.data.StorageOrigin
@@ -42,6 +43,7 @@ import com.lptube.car.player.PlaybackUiState
 import com.lptube.car.rust.GoogleAuthStatus
 import com.lptube.car.rust.RustBridge
 import com.lptube.car.ui.AmbientGlowHelper
+import com.lptube.car.ui.DownloadChoiceDialog
 import com.lptube.car.ui.GoogleLoginDialog
 import com.lptube.car.ui.MediaListAdapter
 import com.lptube.car.ui.SpinningVinylView
@@ -59,7 +61,7 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private enum class NavTab { USB_LOCAL, YT_HOME, YT_SUBS, YT_PLAYLISTS }
-    private enum class LocalFilter { ALL, USB_ONLY, INTERNAL_ONLY, MP3_ONLY, MP4_ONLY }
+    private enum class LocalFilter { ALL, USB_ONLY, INTERNAL_ONLY, MP3_ONLY, MP4_ONLY, DOWNLOADED_ONLY }
 
     companion object {
         private const val REQ_STORAGE_PERMS = 1001
@@ -90,6 +92,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtAppBrand: TextView
     private lateinit var txtUsbBadge: TextView
     private lateinit var txtDuckAlert: TextView
+    private lateinit var txtDownloadHud: TextView
     private lateinit var txtCodecHud: TextView
     private lateinit var txtAccountLabel: TextView
 
@@ -110,6 +113,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var txtNowTitle: TextView
     private lateinit var txtNowSubtitle: TextView
+    private lateinit var btnDownloadCurrent: View
     private lateinit var btnQualityCycle: TextView
     private lateinit var waveformSeekView: WaveformSeekView
     private lateinit var txtTimeElapsed: TextView
@@ -146,6 +150,8 @@ class MainActivity : AppCompatActivity() {
         checkAndLoadStorage()
         syncGoogleAuthBadge()
         observePlaybackState()
+        observeDownloadState()
+        OfflineDownloadManager.onLibraryUpdated = { refreshLocalAndUsbMedia() }
         handleIncomingFileIntent(intent)
     }
 
@@ -178,6 +184,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        OfflineDownloadManager.onLibraryUpdated = null
         uiScope.cancel()
         super.onDestroy()
     }
@@ -191,6 +198,7 @@ class MainActivity : AppCompatActivity() {
         txtAppBrand = findViewById(R.id.txtAppBrand)
         txtUsbBadge = findViewById(R.id.txtUsbBadge)
         txtDuckAlert = findViewById(R.id.txtDuckAlert)
+        txtDownloadHud = findViewById(R.id.txtDownloadHud)
         txtCodecHud = findViewById(R.id.txtCodecHud)
         txtAccountLabel = findViewById(R.id.txtAccountLabel)
 
@@ -212,6 +220,7 @@ class MainActivity : AppCompatActivity() {
 
         txtNowTitle = findViewById(R.id.txtNowTitle)
         txtNowSubtitle = findViewById(R.id.txtNowSubtitle)
+        btnDownloadCurrent = findViewById(R.id.btnDownloadCurrent)
         btnQualityCycle = findViewById(R.id.btnQualityCycle)
         waveformSeekView = findViewById(R.id.waveformSeekView)
         txtTimeElapsed = findViewById(R.id.txtTimeElapsed)
@@ -224,14 +233,18 @@ class MainActivity : AppCompatActivity() {
             findViewById(R.id.chipFilter2),
             findViewById(R.id.chipFilter3),
             findViewById(R.id.chipFilter4),
-            findViewById(R.id.chipFilter5)
+            findViewById(R.id.chipFilter5),
+            findViewById(R.id.chipFilter6)
         )
         recyclerTracks = findViewById(R.id.recyclerTracks)
         emptyStateGroup = findViewById(R.id.emptyStateGroup)
         txtEmptyMessage = findViewById(R.id.txtEmptyMessage)
         btnEmptyAction = findViewById(R.id.btnEmptyAction)
 
-        adapter = MediaListAdapter { clicked -> onMediaItemTapped(clicked) }
+        adapter = MediaListAdapter(
+            onTrackClicked = { clicked -> onMediaItemTapped(clicked) },
+            onDownloadClicked = { track -> promptOfflineDownload(track) }
+        )
         recyclerTracks.layoutManager = LinearLayoutManager(this)
         recyclerTracks.adapter = adapter
     }
@@ -262,6 +275,18 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnFullscreen).setOnClickListener { toggleVideoFullscreen() }
 
         btnQualityCycle.setOnClickListener { PlaybackCoordinator.cycleResolution() }
+        btnDownloadCurrent.setOnClickListener {
+            val active = PlaybackCoordinator.state.value.currentTrack
+            if (active != null && active.sourceType == SourceType.YOUTUBE_VIDEO && !active.isLive) {
+                promptOfflineDownload(active)
+            }
+        }
+        txtDownloadHud.setOnClickListener {
+            if (OfflineDownloadManager.state.value.isDownloading) {
+                OfflineDownloadManager.cancelCurrentAndClear()
+                Toast.makeText(this, "Đã hủy lượt tải xuống", Toast.LENGTH_SHORT).show()
+            }
+        }
         waveformSeekView.onSeekFractionListener = { frac -> PlaybackCoordinator.seekToFraction(frac) }
 
         findViewById<View>(R.id.btnRewind10).setOnClickListener { PlaybackCoordinator.nudgeSeconds(-10) }
@@ -354,12 +379,14 @@ class MainActivity : AppCompatActivity() {
         if (currentTab != NavTab.USB_LOCAL) return
         val usbCount = allLocalTracks.count { it.storageOrigin == StorageOrigin.USB_DRIVE }
         val intCount = allLocalTracks.count { it.storageOrigin == StorageOrigin.INTERNAL }
+        val dlCount = allLocalTracks.count { it.folderPath.contains("LPTubeCar", ignoreCase = true) }
         val labels = listOf(
             "Tất cả (${allLocalTracks.size})",
             "USB ($usbCount)",
             "Bộ nhớ xe ($intCount)",
             "Chỉ MP3",
-            "Chỉ MP4"
+            "Chỉ MP4",
+            "Đã tải ($dlCount)"
         )
         val activeIdx = localFilter.ordinal
         chips.forEachIndexed { i, tv ->
@@ -386,6 +413,7 @@ class MainActivity : AppCompatActivity() {
                 LocalFilter.INTERNAL_ONLY -> item.storageOrigin == StorageOrigin.INTERNAL
                 LocalFilter.MP3_ONLY -> item.sourceType == SourceType.LOCAL_AUDIO
                 LocalFilter.MP4_ONLY -> item.sourceType == SourceType.LOCAL_VIDEO
+                LocalFilter.DOWNLOADED_ONLY -> item.folderPath.contains("LPTubeCar", ignoreCase = true)
             }
             val passQuery = q.isEmpty() ||
                 item.title.lowercase(Locale.ROOT).contains(q) ||
@@ -556,6 +584,9 @@ class MainActivity : AppCompatActivity() {
 
         val track = st.currentTrack
         adapter.setActiveTrack(track?.id)
+        val canDownloadCurrent =
+            track != null && track.sourceType == SourceType.YOUTUBE_VIDEO && !track.isLive
+        btnDownloadCurrent.visibility = if (canDownloadCurrent) View.VISIBLE else View.GONE
 
         if (track != null) {
             txtStageBadge.text = track.badgeLabel
@@ -662,16 +693,58 @@ class MainActivity : AppCompatActivity() {
     // Storage Permissions (API 23 -> API 35), USB Scanning & Voice Search
     // ========================================================================
 
+    private fun promptOfflineDownload(track: MediaTrack) {
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(this, requiredStoragePermissions(), REQ_STORAGE_PERMS)
+        }
+        DownloadChoiceDialog(this, track) { preset ->
+            OfflineDownloadManager.enqueue(this, track, preset)
+            Toast.makeText(
+                this,
+                "Đang tải '${track.title}' (${preset.label})",
+                Toast.LENGTH_SHORT
+            ).show()
+        }.show()
+    }
+
+    private fun observeDownloadState() {
+        var lastShownCompletion: String? = null
+        var lastShownError: String? = null
+        uiScope.launch {
+            OfflineDownloadManager.state.collectLatest { dl ->
+                if (dl.isDownloading) {
+                    txtDownloadHud.visibility = View.VISIBLE
+                    txtDownloadHud.text = dl.statusBadge
+                } else {
+                    txtDownloadHud.visibility = View.GONE
+                }
+                if (dl.lastCompletedMessage != null && dl.lastCompletedMessage != lastShownCompletion) {
+                    lastShownCompletion = dl.lastCompletedMessage
+                    Toast.makeText(this@MainActivity, dl.lastCompletedMessage, Toast.LENGTH_LONG).show()
+                }
+                if (dl.lastErrorMessage != null && dl.lastErrorMessage != lastShownError) {
+                    lastShownError = dl.lastErrorMessage
+                    Toast.makeText(this@MainActivity, dl.lastErrorMessage, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private fun requiredStoragePermissions(): Array<String> {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val perms = mutableListOf(
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
                 Manifest.permission.READ_MEDIA_AUDIO,
-                Manifest.permission.READ_MEDIA_VIDEO
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.POST_NOTIFICATIONS
             )
-            perms.add(Manifest.permission.POST_NOTIFICATIONS)
-            perms.toTypedArray()
-        } else {
-            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            Build.VERSION.SDK_INT <= Build.VERSION_CODES.P -> arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            )
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
     }
 

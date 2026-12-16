@@ -5,6 +5,7 @@
 - **Nghe nhạc & xem video Offline từ cổng USB / Bộ nhớ xe:** Quét tự động `MP3, M4A, FLAC, WAV, MP4, MKV` trên cả bộ nhớ trong và USB cắm hộc xe (`/storage/udisk*`, USB OTG), tự cập nhật khi cắm/rút USB.
 - **Kết nối & Đăng nhập Google cho YouTube bằng Mã QR:** Quét QR bằng điện thoại trong 5 giây (không cần CH Play / Google Play Services trên đầu xe) để đồng bộ **Đề xuất riêng, Kênh đăng ký, Playlist cá nhân & Lịch sử xem**, đồng thời chống chặn SIM 4G trên ô tô.
 - **Chế độ `Chỉ Nhạc` (Audio-Only) tiết kiệm 85% Data 4G & mát đầu xe:** Gạt 1 chạm để chỉ tải luồng âm thanh `M4A 128kbps` cho YouTube hoặc tắt bộ giải mã hình ảnh đối với file `MP4`.
+- **Tải Nhạc & Video YouTube về Bộ Nhớ Xe nghe/xem Offline:** Nút **Tải về** ngay trên từng kết quả YouTube và trên khung đang phát (chọn 1 chạm: *Nhạc M4A*, *Video MP4 360p* hoặc *Video MP4 720p HD* tự động ghép hình H.264 + tiếng AAC bằng `MediaMuxer` gốc, lưu thẳng vào mục **Đã tải** trong *USB & Máy*).
 - **Tối ưu thực chiến cho tài xế ô tô:**
   - Giao diện **Sport Red Ambient Cockpit** nền tối OLED chống chói ban đêm, nút bấm lớn dễ chạm khi lái, thanh tua sóng âm `Waveform` và ánh sáng nền tự đổi theo ảnh bìa bài hát (`0% GPU Shader`).
   - Hỗ trợ **Chia đôi màn hình 50/50 với Bản đồ** (*VietMap / Google Maps / Navitel*) không bị dừng hình khi chạm sang cửa sổ bản đồ.

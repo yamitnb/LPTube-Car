@@ -3,15 +3,18 @@ package com.lptube.car.ui
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.lptube.car.R
 import com.lptube.car.data.MediaTrack
+import com.lptube.car.data.SourceType
 
 class MediaListAdapter(
-    private val onTrackClicked: (MediaTrack) -> Unit
+    private val onTrackClicked: (MediaTrack) -> Unit,
+    private val onDownloadClicked: (MediaTrack) -> Unit
 ) : RecyclerView.Adapter<MediaListAdapter.TrackViewHolder>() {
 
     private val items = ArrayList<MediaTrack>()
@@ -61,7 +64,7 @@ class MediaListAdapter(
 
     override fun onBindViewHolder(holder: TrackViewHolder, position: Int) {
         val item = items[position]
-        holder.bind(item, item.id == activeTrackId, accentColor, onTrackClicked)
+        holder.bind(item, item.id == activeTrackId, accentColor, onTrackClicked, onDownloadClicked)
     }
 
     override fun getItemCount(): Int = items.size
@@ -73,12 +76,14 @@ class MediaListAdapter(
         private val txtTitle: TextView = itemView.findViewById(R.id.txtItemTitle)
         private val txtSubtitle: TextView = itemView.findViewById(R.id.txtItemSubtitle)
         private val txtDuration: TextView = itemView.findViewById(R.id.txtItemDuration)
+        private val btnDownload: ImageButton = itemView.findViewById(R.id.btnItemDownload)
 
         fun bind(
             track: MediaTrack,
             isActive: Boolean,
             accentColor: Int,
-            onClick: (MediaTrack) -> Unit
+            onClick: (MediaTrack) -> Unit,
+            onDownload: (MediaTrack) -> Unit
         ) {
             root.setBackgroundResource(
                 if (isActive) R.drawable.bg_track_item_active else R.drawable.bg_track_item
@@ -88,6 +93,10 @@ class MediaListAdapter(
             txtTitle.text = track.title
             txtSubtitle.text = track.subtitle
             txtDuration.text = track.durationText
+
+            val canDownload = track.sourceType == SourceType.YOUTUBE_VIDEO && !track.isLive
+            btnDownload.visibility = if (canDownload) View.VISIBLE else View.GONE
+            btnDownload.setOnClickListener { onDownload(track) }
 
             ThumbnailLoader.loadInto(imgThumb, track)
             root.setOnClickListener { onClick(track) }

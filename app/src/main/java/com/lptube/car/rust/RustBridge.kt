@@ -46,6 +46,12 @@ data class NativeStreamHandle(
     val remainingLength: Long
 )
 
+data class NativeDownloadProgress(
+    val downloadedBytes: Long,
+    val totalBytes: Long,
+    val percent: Int
+)
+
 object RustBridge {
     @Volatile
     private var libraryLoaded = false
@@ -164,6 +170,59 @@ object RustBridge {
                 isHls = d.optBoolean("isHls", false),
                 isAudioOnly = d.optBoolean("isAudioOnly", audioOnly)
             )
+        }
+    }
+
+    suspend fun resolveDownloadStream(
+        videoId: String,
+        audioOnly: Boolean,
+        maxHeight: Int
+    ): Result<ResolvedYtStream> = withContext(Dispatchers.IO) {
+        if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
+        parseEnvelope(jniResolveDownloadStream(videoId, audioOnly, maxHeight)) { d ->
+            val secUrl = d.optString("secondaryAudioUrl", "")
+            ResolvedYtStream(
+                videoId = d.optString("videoId", videoId),
+                title = d.optString("title", "YouTube"),
+                author = d.optString("author", "YouTube"),
+                durationSec = d.optLong("durationSec", 0L),
+                primaryUrl = d.getString("primaryUrl"),
+                secondaryAudioUrl = secUrl.takeIf { it.isNotBlank() && it != "null" },
+                mimeType = d.optString("mimeType", "audio/mp4"),
+                userAgent = d.optString("userAgent", "Mozilla/5.0"),
+                qualityLabel = d.optString("qualityLabel", "YT"),
+                isHls = d.optBoolean("isHls", false),
+                isAudioOnly = d.optBoolean("isAudioOnly", audioOnly)
+            )
+        }
+    }
+
+    suspend fun downloadToFile(
+        url: String,
+        userAgent: String,
+        destPath: String,
+        resetProgress: Boolean
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
+        parseEnvelope(jniDownloadToFile(url, userAgent, destPath, resetProgress)) { d ->
+            d.optLong("bytes", 0L)
+        }
+    }
+
+    fun getDownloadProgress(): NativeDownloadProgress {
+        if (!initialized) return NativeDownloadProgress(0L, 0L, 0)
+        return parseEnvelope(jniGetDownloadProgress()) { d ->
+            NativeDownloadProgress(
+                downloadedBytes = d.optLong("downloadedBytes", 0L),
+                totalBytes = d.optLong("totalBytes", 0L),
+                percent = d.optInt("percent", 0)
+            )
+        }.getOrDefault(NativeDownloadProgress(0L, 0L, 0))
+    }
+
+    fun cancelActiveDownload() {
+        if (initialized) {
+            jniCancelDownload()
         }
     }
 
@@ -301,6 +360,27 @@ object RustBridge {
 
     @JvmStatic
     private external fun jniStreamClose(handle: Long)
+
+    @JvmStatic
+    private external fun jniResolveDownloadStream(
+        videoId: String,
+        audioOnly: Boolean,
+        maxHeight: Int
+    ): String
+
+    @JvmStatic
+    private external fun jniDownloadToFile(
+        url: String,
+        userAgent: String,
+        destPath: String,
+        resetProgress: Boolean
+    ): String
+
+    @JvmStatic
+    private external fun jniGetDownloadProgress(): String
+
+    @JvmStatic
+    private external fun jniCancelDownload()
 
     @JvmStatic
     private external fun jniFetchBytes(url: String): ByteArray?

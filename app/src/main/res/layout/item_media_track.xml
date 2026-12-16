@@ -84,4 +84,16 @@
         android:textColor="@color/car_text_secondary"
         android:textSize="12sp" />
 
+    <ImageButton
+        android:id="@+id/btnItemDownload"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/bg_tactile_button"
+        android:contentDescription="Tải về bộ nhớ"
+        android:padding="9dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_download"
+        android:visibility="gone" />
+
 </LinearLayout>

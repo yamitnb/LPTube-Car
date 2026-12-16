@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,19 @@ object StorageScanner {
             if (dir.exists() && dir.isDirectory && dir.canRead()) {
                 candidateDirs.add(dir)
             }
+        }
+
+        // Also inspect LPTubeCar offline download directories so newly downloaded YouTube songs/videos
+        // show up 100% instantaneously even before Android's background MediaScanner runs!
+        runCatching {
+            val appOffline = File(context.getExternalFilesDir(null) ?: context.filesDir, "LPTubeCar")
+            if (appOffline.exists()) candidateDirs.add(appOffline)
+            @Suppress("DEPRECATION")
+            val pubMusic = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "LPTubeCar")
+            if (pubMusic.exists() && pubMusic.canRead()) candidateDirs.add(pubMusic)
+            @Suppress("DEPRECATION")
+            val pubMovies = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "LPTubeCar")
+            if (pubMovies.exists() && pubMovies.canRead()) candidateDirs.add(pubMovies)
         }
 
         // Also inspect secondary removable volumes reported by getExternalFilesDirs

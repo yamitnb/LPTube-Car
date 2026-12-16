@@ -293,6 +293,27 @@ pub async fn resolve_playback_stream(
     audio_only: bool,
     max_height: u32,
 ) -> Result<ResolvedStreamPayload, String> {
+    resolve_stream_internal(http, bearer_token, video_id, audio_only, max_height, false).await
+}
+
+pub async fn resolve_download_stream(
+    http: &Client,
+    bearer_token: Option<&str>,
+    video_id: &str,
+    audio_only: bool,
+    max_height: u32,
+) -> Result<ResolvedStreamPayload, String> {
+    resolve_stream_internal(http, bearer_token, video_id, audio_only, max_height, true).await
+}
+
+async fn resolve_stream_internal(
+    http: &Client,
+    bearer_token: Option<&str>,
+    video_id: &str,
+    audio_only: bool,
+    max_height: u32,
+    for_download: bool,
+) -> Result<ResolvedStreamPayload, String> {
     let target_height = max_height.clamp(240, 1080);
 
     // Build client cascade: prioritize authenticated TV client when signed in on 4G SIM,
@@ -413,6 +434,7 @@ pub async fn resolve_playback_stream(
                         ua,
                         audio_only,
                         target_height,
+                        for_download,
                     ) {
                         return Ok(resolved);
                     } else {
@@ -433,11 +455,13 @@ pub async fn resolve_playback_stream(
         }
     }
 
-    // Emergency Layer 5: Public Piped API fallback
+    // Emergency Layer 5: Public Piped API fallback (skip HLS-only when downloading file)
     if let Some(piped_stream) =
         fallback_piped_extract(http, video_id, audio_only, target_height).await
     {
-        return Ok(piped_stream);
+        if !for_download || !piped_stream.is_hls {
+            return Ok(piped_stream);
+        }
     }
 
     Err(format!("Không thể trích xuất luồng YouTube ({last_err})"))
@@ -449,6 +473,7 @@ fn select_best_stream_from_player(
     user_agent: &str,
     audio_only: bool,
     max_height: u32,
+    for_download: bool,
 ) -> Option<ResolvedStreamPayload> {
     let details = root.get("videoDetails");
     let title = details
@@ -543,6 +568,17 @@ fn select_best_stream_from_player(
         })
         .cloned();
 
+    // For MediaMuxer MP4 offline muxing, we specifically need AAC (audio/mp4) audio
+    let best_mp4_audio = formats
+        .iter()
+        .filter(|f| {
+            f.has_audio
+                && !f.has_video
+                && (f.mime_base == "audio/mp4" || f.codecs.contains("mp4a"))
+        })
+        .max_by_key(|f| f.bitrate.min(192_000))
+        .cloned();
+
     // 2. Check adaptive H.264 video + separate M4A audio for crisp 480p / 720p HD
     let best_adaptive_video = formats
         .iter()
@@ -555,7 +591,13 @@ fn select_best_stream_from_player(
         .max_by_key(|f| f.height)
         .cloned();
 
-    if let (Some(v), Some(a)) = (&best_adaptive_video, &best_audio) {
+    let paired_audio = if for_download {
+        &best_mp4_audio
+    } else {
+        &best_audio
+    };
+
+    if let (Some(v), Some(a)) = (&best_adaptive_video, paired_audio) {
         let muxed_h = best_muxed.as_ref().map(|m| m.height).unwrap_or(0);
         if v.height > muxed_h && max_height >= 480 {
             return Some(ResolvedStreamPayload {
@@ -590,21 +632,23 @@ fn select_best_stream_from_player(
         });
     }
 
-    // Live streams or iOS HLS fallback
-    if let Some(hls) = hls_url {
-        return Some(ResolvedStreamPayload {
-            video_id: video_id.to_string(),
-            title,
-            author,
-            duration_sec,
-            primary_url: hls,
-            secondary_audio_url: None,
-            mime_type: "application/x-mpegURL".to_string(),
-            user_agent: user_agent.to_string(),
-            quality_label: "HLS Live".to_string(),
-            is_hls: true,
-            is_audio_only: audio_only,
-        });
+    // Live streams or iOS HLS fallback (only for streaming, not single-file download)
+    if !for_download {
+        if let Some(hls) = hls_url {
+            return Some(ResolvedStreamPayload {
+                video_id: video_id.to_string(),
+                title,
+                author,
+                duration_sec,
+                primary_url: hls,
+                secondary_audio_url: None,
+                mime_type: "application/x-mpegURL".to_string(),
+                user_agent: user_agent.to_string(),
+                quality_label: "HLS Live".to_string(),
+                is_hls: true,
+                is_audio_only: audio_only,
+            });
+        }
     }
 
     None

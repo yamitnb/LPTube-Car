@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod downloader;
 pub mod innertube;
 pub mod streamer;
 
@@ -14,6 +15,7 @@ use serde_json::json;
 use tokio::runtime::{Builder, Runtime};
 
 use crate::auth::AuthManager;
+use crate::downloader::DownloadTracker;
 use crate::streamer::StreamManager;
 
 struct CoreContext {
@@ -21,6 +23,7 @@ struct CoreContext {
     http: Client,
     auth: AuthManager,
     streamer: StreamManager,
+    downloader: DownloadTracker,
 }
 
 static CORE: OnceLock<CoreContext> = OnceLock::new();
@@ -56,6 +59,7 @@ fn init_core_internal(storage_path: PathBuf) -> &'static CoreContext {
             http: build_http_client(),
             auth: AuthManager::new(storage_path),
             streamer: StreamManager::new(),
+            downloader: DownloadTracker::new(),
         }
     })
 }
@@ -337,6 +341,100 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniStreamClose(
 ) {
     if let Ok(ctx) = core() {
         ctx.streamer.close(handle);
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniResolveDownloadStream(
+    mut env: JNIEnv,
+    _class: JClass,
+    video_id: JString,
+    audio_only: jboolean,
+    max_height: jint,
+) -> jstring {
+    let vid = jstr_to_rust(&mut env, video_id);
+    let is_audio = audio_only == JNI_TRUE;
+    let max_h = if max_height <= 0 { 720 } else { max_height as u32 };
+
+    let resp = match core() {
+        Ok(ctx) => ctx.runtime.block_on(async {
+            let tok = ctx.auth.valid_access_token(&ctx.http).await;
+            match innertube::resolve_download_stream(
+                &ctx.http,
+                tok.as_deref(),
+                &vid,
+                is_audio,
+                max_h,
+            )
+            .await
+            {
+                Ok(stream) => json_ok(stream),
+                Err(e) => json_err(e),
+            }
+        }),
+        Err(e) => json_err(e),
+    };
+    rust_to_jstr(&mut env, &resp)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniDownloadToFile(
+    mut env: JNIEnv,
+    _class: JClass,
+    url: JString,
+    user_agent: JString,
+    dest_path: JString,
+    reset_progress: jboolean,
+) -> jstring {
+    let u = jstr_to_rust(&mut env, url);
+    let ua = jstr_to_rust(&mut env, user_agent);
+    let dst = PathBuf::from(jstr_to_rust(&mut env, dest_path));
+    let reset = reset_progress == JNI_TRUE;
+
+    let resp = match core() {
+        Ok(ctx) => {
+            if reset {
+                ctx.downloader.reset();
+            }
+            match ctx.runtime.block_on(
+                ctx.downloader
+                    .download_to_file(&ctx.http, &u, &ua, &dst, false),
+            ) {
+                Ok(bytes_written) => json_ok(json!({ "bytes": bytes_written })),
+                Err(e) => json_err(e),
+            }
+        }
+        Err(e) => json_err(e),
+    };
+    rust_to_jstr(&mut env, &resp)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniGetDownloadProgress(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let resp = match core() {
+        Ok(ctx) => {
+            let (downloaded, total, percent) = ctx.downloader.progress();
+            json_ok(json!({
+                "downloadedBytes": downloaded,
+                "totalBytes": total,
+                "percent": percent
+            }))
+        }
+        Err(e) => json_err(e),
+    };
+    rust_to_jstr(&mut env, &resp)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniCancelDownload(
+    _env: JNIEnv,
+    _class: JClass,
+) {
+    if let Ok(ctx) = core() {
+        ctx.downloader.cancel();
     }
 }
 
