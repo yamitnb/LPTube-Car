@@ -26,27 +26,36 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK & NDK r26d
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android Platform 35 & NDK 26.3
+      - name: Configure Android SDK Platform 35 & NDK r26d
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
+          SDK_MGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDK_MGR" ]; then
+            SDK_MGR=$(which sdkmanager)
+          fi
+          yes | "$SDK_MGR" --licenses > /dev/null || true
+          "$SDK_MGR" --install "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
 
-      - name: Install Rust Toolchain (ARMv7 32-bit & ARM64 64-bit Android)
-        uses: dtolnay/rust-toolchain@stable
+      - name: Set up Rust Toolchain & Android Targets (ARMv7 32-bit + ARM64 64-bit)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add armv7-linux-androideabi aarch64-linux-android
+          curl -fsSL https://github.com/bbqsrc/cargo-ndk/releases/download/v3.5.4/cargo-ndk-x86_64-unknown-linux-musl.tar.xz \
+            | tar -xJf - -C "$HOME/.cargo/bin" || cargo install cargo-ndk --locked
+          cargo ndk --version
+
+      - name: Cache Rust Cargo build
+        uses: actions/cache@v4
         with:
-          targets: armv7-linux-androideabi,aarch64-linux-android
-
-      - name: Cache Rust Cargo dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "rust -> target"
-
-      - name: Install cargo-ndk binary
-        uses: taiki-e/install-action@cargo-ndk
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust/target/
+          key: ${{ runner.os }}-cargo-lptube-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-lptube-
 
       - name: Run Rust Core Unit Tests
         working-directory: rust
@@ -73,10 +82,10 @@ jobs:
           KS_FILE="$RUNNER_TEMP/lptube-release.jks"
           if [ -n "$SECRET_KS_B64" ]; then
             echo "$SECRET_KS_B64" | base64 --decode > "$KS_FILE"
-            echo "KEYSTORE_PATH=$KS_FILE" >> $GITHUB_ENV
-            echo "KEYSTORE_PASSWORD=$SECRET_KS_PASS" >> $GITHUB_ENV
-            echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> $GITHUB_ENV
-            echo "KEY_PASSWORD=$SECRET_KEY_PASS" >> $GITHUB_ENV
+            echo "KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$SECRET_KS_PASS" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASS" >> "$GITHUB_ENV"
           else
             keytool -genkeypair \
               -v \
@@ -88,10 +97,10 @@ jobs:
               -storepass lptubecar123 \
               -keypass lptubecar123 \
               -dname "CN=LPTube Car, OU=Automotive, O=LPTube, L=Hanoi, C=VN"
-            echo "KEYSTORE_PATH=$KS_FILE" >> $GITHUB_ENV
-            echo "KEYSTORE_PASSWORD=lptubecar123" >> $GITHUB_ENV
-            echo "KEY_ALIAS=lptubecar" >> $GITHUB_ENV
-            echo "KEY_PASSWORD=lptubecar123" >> $GITHUB_ENV
+            echo "KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=lptubecar123" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=lptubecar" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=lptubecar123" >> "$GITHUB_ENV"
           fi
 
       - name: Set up Gradle 8.11.1
@@ -125,9 +134,12 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish GitHub Release (when pushing a v* tag)
+      - name: Publish GitHub Release (on v* tag)
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*.apk
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/*.apk \
+            --title "LPTube Car ${GITHUB_REF_NAME} (Sport Red)" \
+            --generate-notes \
+            --clobber
