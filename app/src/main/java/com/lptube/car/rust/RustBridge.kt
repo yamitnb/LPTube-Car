@@ -139,14 +139,40 @@ object RustBridge {
 
     suspend fun searchYouTube(query: String): Result<List<MediaTrack>> =
         withContext(Dispatchers.IO) {
-            if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
-            parseArrayEnvelope(jniSearchYouTube(query))
+            if (initialized) {
+                val rustRes = parseArrayEnvelope(jniSearchYouTube(query))
+                if (rustRes.isSuccess && rustRes.getOrNull()?.isNotEmpty() == true) {
+                    return@withContext rustRes
+                }
+                // Automatic fallback to Android Java network stack (e.g. dual Wi-Fi Dashcam + 4G SIM routing)
+                val ktRes = KotlinYouTubeFallback.searchYouTube(query)
+                if (ktRes.isSuccess) return@withContext ktRes
+                return@withContext rustRes
+            }
+            KotlinYouTubeFallback.searchYouTube(query)
         }
 
     suspend fun fetchYouTubeFeed(feedKind: String): Result<List<MediaTrack>> =
         withContext(Dispatchers.IO) {
-            if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
-            parseArrayEnvelope(jniFetchYouTubeFeed(feedKind))
+            if (initialized) {
+                val rustRes = parseArrayEnvelope(jniFetchYouTubeFeed(feedKind))
+                if (rustRes.isSuccess && rustRes.getOrNull()?.isNotEmpty() == true) {
+                    return@withContext rustRes
+                }
+                if (feedKind == "home") {
+                    val ktRes = KotlinYouTubeFallback.fetchHomeFeed()
+                    if (ktRes.isSuccess) return@withContext ktRes
+                } else if (!feedKind.startsWith("playlist:") && feedKind != "subscriptions" && feedKind != "playlists") {
+                    val ktRes = KotlinYouTubeFallback.searchYouTube(feedKind)
+                    if (ktRes.isSuccess) return@withContext ktRes
+                }
+                return@withContext rustRes
+            }
+            if (feedKind == "home") {
+                KotlinYouTubeFallback.fetchHomeFeed()
+            } else {
+                Result.failure(IllegalStateException(notReadyMsg()))
+            }
         }
 
     suspend fun resolveStream(
@@ -154,23 +180,29 @@ object RustBridge {
         audioOnly: Boolean,
         maxHeight: Int
     ): Result<ResolvedYtStream> = withContext(Dispatchers.IO) {
-        if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
-        parseEnvelope(jniResolveStream(videoId, audioOnly, maxHeight)) { d ->
-            val secUrl = d.optString("secondaryAudioUrl", "")
-            ResolvedYtStream(
-                videoId = d.optString("videoId", videoId),
-                title = d.optString("title", "YouTube"),
-                author = d.optString("author", "YouTube"),
-                durationSec = d.optLong("durationSec", 0L),
-                primaryUrl = d.getString("primaryUrl"),
-                secondaryAudioUrl = secUrl.takeIf { it.isNotBlank() && it != "null" },
-                mimeType = d.optString("mimeType", "audio/mp4"),
-                userAgent = d.optString("userAgent", "Mozilla/5.0"),
-                qualityLabel = d.optString("qualityLabel", "YT"),
-                isHls = d.optBoolean("isHls", false),
-                isAudioOnly = d.optBoolean("isAudioOnly", audioOnly)
-            )
+        if (initialized) {
+            val rustRes = parseEnvelope(jniResolveStream(videoId, audioOnly, maxHeight)) { d ->
+                val secUrl = d.optString("secondaryAudioUrl", "")
+                ResolvedYtStream(
+                    videoId = d.optString("videoId", videoId),
+                    title = d.optString("title", "YouTube"),
+                    author = d.optString("author", "YouTube"),
+                    durationSec = d.optLong("durationSec", 0L),
+                    primaryUrl = d.getString("primaryUrl"),
+                    secondaryAudioUrl = secUrl.takeIf { it.isNotBlank() && it != "null" },
+                    mimeType = d.optString("mimeType", "audio/mp4"),
+                    userAgent = d.optString("userAgent", "Mozilla/5.0"),
+                    qualityLabel = d.optString("qualityLabel", "YT"),
+                    isHls = d.optBoolean("isHls", false),
+                    isAudioOnly = d.optBoolean("isAudioOnly", audioOnly)
+                )
+            }
+            if (rustRes.isSuccess) return@withContext rustRes
+            val ktRes = KotlinYouTubeFallback.resolveStream(videoId, audioOnly, maxHeight, forDownload = false)
+            if (ktRes.isSuccess) return@withContext ktRes
+            return@withContext rustRes
         }
+        KotlinYouTubeFallback.resolveStream(videoId, audioOnly, maxHeight, forDownload = false)
     }
 
     suspend fun resolveDownloadStream(
@@ -178,23 +210,29 @@ object RustBridge {
         audioOnly: Boolean,
         maxHeight: Int
     ): Result<ResolvedYtStream> = withContext(Dispatchers.IO) {
-        if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
-        parseEnvelope(jniResolveDownloadStream(videoId, audioOnly, maxHeight)) { d ->
-            val secUrl = d.optString("secondaryAudioUrl", "")
-            ResolvedYtStream(
-                videoId = d.optString("videoId", videoId),
-                title = d.optString("title", "YouTube"),
-                author = d.optString("author", "YouTube"),
-                durationSec = d.optLong("durationSec", 0L),
-                primaryUrl = d.getString("primaryUrl"),
-                secondaryAudioUrl = secUrl.takeIf { it.isNotBlank() && it != "null" },
-                mimeType = d.optString("mimeType", "audio/mp4"),
-                userAgent = d.optString("userAgent", "Mozilla/5.0"),
-                qualityLabel = d.optString("qualityLabel", "YT"),
-                isHls = d.optBoolean("isHls", false),
-                isAudioOnly = d.optBoolean("isAudioOnly", audioOnly)
-            )
+        if (initialized) {
+            val rustRes = parseEnvelope(jniResolveDownloadStream(videoId, audioOnly, maxHeight)) { d ->
+                val secUrl = d.optString("secondaryAudioUrl", "")
+                ResolvedYtStream(
+                    videoId = d.optString("videoId", videoId),
+                    title = d.optString("title", "YouTube"),
+                    author = d.optString("author", "YouTube"),
+                    durationSec = d.optLong("durationSec", 0L),
+                    primaryUrl = d.getString("primaryUrl"),
+                    secondaryAudioUrl = secUrl.takeIf { it.isNotBlank() && it != "null" },
+                    mimeType = d.optString("mimeType", "audio/mp4"),
+                    userAgent = d.optString("userAgent", "Mozilla/5.0"),
+                    qualityLabel = d.optString("qualityLabel", "YT"),
+                    isHls = d.optBoolean("isHls", false),
+                    isAudioOnly = d.optBoolean("isAudioOnly", audioOnly)
+                )
+            }
+            if (rustRes.isSuccess) return@withContext rustRes
+            val ktRes = KotlinYouTubeFallback.resolveStream(videoId, audioOnly, maxHeight, forDownload = true)
+            if (ktRes.isSuccess) return@withContext ktRes
+            return@withContext rustRes
         }
+        KotlinYouTubeFallback.resolveStream(videoId, audioOnly, maxHeight, forDownload = true)
     }
 
     suspend fun downloadToFile(
@@ -254,8 +292,12 @@ object RustBridge {
     }
 
     suspend fun fetchImageBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
-        if (!initialized || url.isBlank()) return@withContext null
-        runCatching { jniFetchBytes(url) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        if (url.isBlank()) return@withContext null
+        if (initialized) {
+            val rustBytes = runCatching { jniFetchBytes(url) }.getOrNull()?.takeIf { it.isNotEmpty() }
+            if (rustBytes != null) return@withContext rustBytes
+        }
+        KotlinYouTubeFallback.fetchBytes(url)
     }
 
     private fun notReadyMsg(): String =

@@ -3,6 +3,7 @@ pub mod downloader;
 pub mod innertube;
 pub mod streamer;
 
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -35,12 +36,21 @@ fn ensure_crypto_provider() {
 
 fn build_http_client() -> Client {
     ensure_crypto_provider();
+    // Bind 0.0.0.0 (IPv4) first to avoid 25-second hangs on broken IPv6 APNs common on Car 4G SIM modems!
     Client::builder()
-        .connect_timeout(Duration::from_secs(12))
-        .timeout(Duration::from_secs(25))
+        .local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(20))
         .pool_idle_timeout(Duration::from_secs(60))
         .gzip(true)
         .build()
+        .or_else(|_| {
+            Client::builder()
+                .connect_timeout(Duration::from_secs(8))
+                .timeout(Duration::from_secs(20))
+                .gzip(true)
+                .build()
+        })
         .expect("Failed to initialize rustls reqwest client")
 }
 

@@ -10,9 +10,11 @@ android {
     defaultConfig {
         applicationId = "com.lptube.car"
         minSdk = 23
-        targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        // targetSdk 28 unlocks full direct /sdcard & USB filesystem access on Android 6-10 Car Head Units
+        // while installing cleanly on Android 11-15+ without Play Store Scoped Storage lockouts.
+        targetSdk = 28
+        versionCode = 3
+        versionName = "1.2.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -23,7 +25,7 @@ android {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a")
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
             isUniversalApk = true
         }
     }
@@ -78,7 +80,8 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            // Extract liblptube_core.so onto /data/app/.../lib/ for 100% dlopen reliability on Android 6-15 Car ROMs
+            useLegacyPackaging = true
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -91,6 +94,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.constraintlayout:constraintlayout:2.2.0")
+    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // AndroidX Media3 (supports Android 6.0 API 23+, Hardware H.264/AAC/MP3/Opus + MediaSession SWC)

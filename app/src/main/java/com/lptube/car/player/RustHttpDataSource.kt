@@ -7,16 +7,17 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
 import com.lptube.car.rust.RustBridge
 import java.io.IOException
 import java.nio.ByteBuffer
 
 /**
- * Custom Media3 DataSource backed by Rust `reqwest` + `rustls` + `webpki-roots` over a reusable
- * DirectByteBuffer:
- * 1. Bypasses Android 6.0 outdated system SSL Root CA errors (`SSLHandshakeException`).
- * 2. Streams YouTube `googlevideo.com` using 512 KB HTTP Range chunks to prevent throttling.
- * 3. Zero Java `byte[]` JNI allocation per read, minimizing GC pauses on 1 GB RAM car head units.
+ * Dual-Engine Resilient Media3 DataSource:
+ * - Primary: Rust `reqwest` + `rustls` + `webpki-roots` over 512 KB HTTP Range chunks (solves
+ *   Android 6.0 expired SSL Root CAs and prevents YouTube single-GET throttling).
+ * - Automatic Fallback: Media3 `DefaultHttpDataSource` (routes via Android's Java network `netId`
+ *   when the Car Head Unit is simultaneously connected to a no-internet Wi-Fi Dashcam + 4G SIM).
  */
 @OptIn(UnstableApi::class)
 class RustHttpDataSource(
@@ -32,37 +33,60 @@ class RustHttpDataSource(
     private val directBuffer: ByteBuffer = ByteBuffer.allocateDirect(32 * 1024)
     private var currentUri: Uri? = null
     private var nativeHandle: Long = 0L
+    private var fallbackDelegate: DataSource? = null
     private var opened = false
 
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
         currentUri = dataSpec.uri
-        val requestedLen = if (dataSpec.length == C.LENGTH_UNSET.toLong()) -1L else dataSpec.length
 
-        val handleInfo = try {
-            RustBridge.openNativeStream(
-                url = dataSpec.uri.toString(),
-                userAgent = userAgent,
-                startOffset = dataSpec.position,
-                requestedLength = requestedLen
-            )
-        } catch (t: Throwable) {
-            throw IOException("RustHttpDataSource open failed: ${t.message}", t)
+        if (RustBridge.isAvailable) {
+            val requestedLen = if (dataSpec.length == C.LENGTH_UNSET.toLong()) -1L else dataSpec.length
+            val rustOpen = runCatching {
+                RustBridge.openNativeStream(
+                    url = dataSpec.uri.toString(),
+                    userAgent = userAgent,
+                    startOffset = dataSpec.position,
+                    requestedLength = requestedLen
+                )
+            }
+            if (rustOpen.isSuccess) {
+                val handleInfo = rustOpen.getOrThrow()
+                nativeHandle = handleInfo.handle
+                opened = true
+                transferStarted(dataSpec)
+                return if (handleInfo.remainingLength >= 0L) {
+                    handleInfo.remainingLength
+                } else {
+                    C.LENGTH_UNSET.toLong()
+                }
+            }
         }
 
-        nativeHandle = handleInfo.handle
+        // Seamless fallback to Android JVM HTTP stack
+        val delegate = DefaultHttpDataSource.Factory()
+            .setUserAgent(userAgent)
+            .setConnectTimeoutMs(10_000)
+            .setReadTimeoutMs(15_000)
+            .setAllowCrossProtocolRedirects(true)
+            .createDataSource()
+
+        fallbackDelegate = delegate
+        val len = delegate.open(dataSpec)
         opened = true
         transferStarted(dataSpec)
-
-        return if (handleInfo.remainingLength >= 0L) {
-            handleInfo.remainingLength
-        } else {
-            C.LENGTH_UNSET.toLong()
-        }
+        return len
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
+
+        fallbackDelegate?.let { delegate ->
+            val n = delegate.read(buffer, offset, length)
+            if (n > 0) bytesTransferred(n)
+            return n
+        }
+
         if (nativeHandle == 0L) return C.RESULT_END_OF_INPUT
 
         val toRead = minOf(length, directBuffer.capacity())
@@ -83,10 +107,16 @@ class RustHttpDataSource(
         }
     }
 
-    override fun getUri(): Uri? = currentUri
+    override fun getUri(): Uri? = fallbackDelegate?.uri ?: currentUri
 
     override fun close() {
         currentUri = null
+        val delegate = fallbackDelegate
+        fallbackDelegate = null
+        if (delegate != null) {
+            runCatching { delegate.close() }
+        }
+
         val h = nativeHandle
         nativeHandle = 0L
         if (h != 0L) {

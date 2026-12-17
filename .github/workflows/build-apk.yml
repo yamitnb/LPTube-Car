@@ -42,11 +42,11 @@ jobs:
             echo "ANDROID_NDK_HOME=$ANDROID_NDK_ROOT" >> "$GITHUB_ENV"
           fi
 
-      - name: Set up Rust Toolchain & Android Targets (ARMv7 32-bit + ARM64 64-bit)
+      - name: Set up Rust Toolchain & Android Targets (ARM32, ARM64, Intel x86, Intel x86_64)
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add armv7-linux-androideabi aarch64-linux-android
+          rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
           curl -fsSL https://github.com/bbqsrc/cargo-ndk/releases/download/v3.5.4/cargo-ndk-x86_64-unknown-linux-musl.tar.xz \
             | tar -xJf - -C "$HOME/.cargo/bin" || cargo install cargo-ndk --locked
           cargo ndk --version
@@ -67,12 +67,14 @@ jobs:
         working-directory: rust
         run: cargo test
 
-      - name: Cross-compile liblptube_core.so targeting Android 6.0 (API Level 23)
+      - name: Cross-compile liblptube_core.so targeting Android 6.0 (API Level 23) for All 4 Car ABIs
         working-directory: rust
         run: |
           cargo ndk \
             -t armeabi-v7a \
             -t arm64-v8a \
+            -t x86 \
+            -t x86_64 \
             --platform 23 \
             -o ../app/src/main/jniLibs \
             build --release
@@ -126,6 +128,8 @@ jobs:
             case "$f" in
               *armeabi-v7a*) cp "$f" "dist/LPTube-Car-armeabi-v7a-android6.apk" ;;
               *arm64-v8a*)   cp "$f" "dist/LPTube-Car-arm64-v8a.apk" ;;
+              *x86_64*)      cp "$f" "dist/LPTube-Car-x86_64-intel-car.apk" ;;
+              *-x86-*)       cp "$f" "dist/LPTube-Car-x86-intel-car.apk" ;;
               *universal*)   cp "$f" "dist/LPTube-Car-universal.apk" ;;
               *)             cp "$f" "dist/$(basename "$f")" ;;
             esac

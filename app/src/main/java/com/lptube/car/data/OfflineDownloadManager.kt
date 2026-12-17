@@ -11,6 +11,7 @@ import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.lptube.car.rust.KotlinYouTubeFallback
 import com.lptube.car.rust.RustBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,9 +63,13 @@ object OfflineDownloadManager {
     private val _state = MutableStateFlow(DownloadUiState())
     val state: StateFlow<DownloadUiState> = _state.asStateFlow()
 
+    @Volatile
+    private var cancelledByUser = false
+
     var onLibraryUpdated: (() -> Unit)? = null
 
     fun enqueue(context: Context, track: MediaTrack, preset: DownloadPreset) {
+        cancelledByUser = false
         val appCtx = context.applicationContext
         RustBridge.ensureInitialized(appCtx)
         pendingQueue.add(DownloadRequest(track, preset))
@@ -83,6 +88,7 @@ object OfflineDownloadManager {
     }
 
     fun cancelCurrentAndClear() {
+        cancelledByUser = true
         pendingQueue.clear()
         RustBridge.cancelActiveDownload()
         _state.update {
@@ -171,7 +177,17 @@ object OfflineDownloadManager {
                 destPath = tempPrimary.absolutePath,
                 resetProgress = true
             )
-            dlPrimary.getOrThrow()
+            if (dlPrimary.isFailure) {
+                KotlinYouTubeFallback.downloadToFileChunked(
+                    urlStr = resolved.primaryUrl,
+                    userAgent = resolved.userAgent,
+                    destFile = tempPrimary,
+                    onProgress = { pct ->
+                        _state.update { it.copy(percent = pct, statusBadge = "Đang tải $pct% · $shortTitle") }
+                    },
+                    isCancelled = { cancelledByUser }
+                ).getOrThrow()
+            }
 
             val finalTempFile: File = if (!isAudioFile && resolved.secondaryAudioUrl != null) {
                 // Download companion AAC audio track and losslessly mux into standard MP4 container
@@ -181,7 +197,17 @@ object OfflineDownloadManager {
                     destPath = tempAudio.absolutePath,
                     resetProgress = false
                 )
-                dlAudio.getOrThrow()
+                if (dlAudio.isFailure) {
+                    KotlinYouTubeFallback.downloadToFileChunked(
+                        urlStr = resolved.secondaryAudioUrl,
+                        userAgent = resolved.userAgent,
+                        destFile = tempAudio,
+                        onProgress = { pct ->
+                            _state.update { it.copy(percent = pct, statusBadge = "Đang tải âm thanh $pct%...") }
+                        },
+                        isCancelled = { cancelledByUser }
+                    ).getOrThrow()
+                }
 
                 ticker.cancel()
                 _state.update {

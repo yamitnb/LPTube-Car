@@ -5,8 +5,10 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -14,15 +16,21 @@ import java.util.Locale
 
 object StorageScanner {
 
-    private val AUDIO_EXTS = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus")
-    private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "3gp", "mov")
+    private val AUDIO_EXTS = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "amr")
+    private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "3gp", "mov", "avi")
 
-    // Typical USB / SD mount points on MTK, Allwinner, Rockchip, UIS7862 & FYT Android Car Head Units
-    private val CAR_USB_MOUNT_ROOTS = listOf(
+    private val KNOWN_STORAGE_ROOTS = listOf(
+        "/storage/emulated/0",
+        "/sdcard",
+        "/mnt/sdcard",
+        "/storage/sdcard0",
+        "/storage/sdcard1",
+        "/storage/extsd",
         "/storage/udisk",
         "/storage/udisk0",
         "/storage/udisk1",
         "/storage/udisk2",
+        "/storage/udisk3",
         "/storage/usb0",
         "/storage/usb1",
         "/storage/usb2",
@@ -32,127 +40,230 @@ object StorageScanner {
         "/mnt/udisk"
     )
 
+    private val SKIP_DIRS = setOf(
+        "android", "lost.dir", "dcim", ".thumbnails", "thumbnails",
+        "cache", "temp", "tmp", "system", "obb", "data"
+    )
+
+    fun saveCustomFolderTreeUri(context: Context, treeUri: Uri) {
+        val prefs = context.getSharedPreferences("lptube_folders", Context.MODE_PRIVATE)
+        val set = LinkedHashSet(prefs.getStringSet("tree_uris", emptySet()) ?: emptySet())
+        set.add(treeUri.toString())
+        prefs.edit().putStringSet("tree_uris", set).apply()
+    }
+
+    private fun getSavedFolderTreeUris(context: Context): Set<String> {
+        val prefs = context.getSharedPreferences("lptube_folders", Context.MODE_PRIVATE)
+        return prefs.getStringSet("tree_uris", emptySet()) ?: emptySet()
+    }
+
     suspend fun scanAllLocalAndUsb(context: Context): List<MediaTrack> = withContext(Dispatchers.IO) {
         val result = ArrayList<MediaTrack>()
         val seenUris = HashSet<String>()
-        val seenPaths = HashSet<String>()
+        val seenCanonicalPaths = HashSet<String>()
 
-        // 1. Scan MediaStore across all mounted volumes (Android 6 API 23 -> Android 15 API 35)
-        val volumeNames: Set<String> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching { MediaStore.getExternalVolumeNames(context) }
-                .getOrDefault(setOf(MediaStore.VOLUME_EXTERNAL))
-        } else {
-            setOf("external")
-        }
+        // 1. Scan MediaStore WITHOUT restrictive DURATION filters (many Car Head Units store duration=0 for MP3s!)
+        val audioCollections = LinkedHashSet<Pair<Uri, String>>()
+        val videoCollections = LinkedHashSet<Pair<Uri, String>>()
 
-        for (vol in volumeNames) {
-            val audioUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStore.Audio.Media.getContentUri(vol)
-            } else {
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            }
-            queryAudioCollection(context, audioUri, vol, result, seenUris, seenPaths)
+        audioCollections.add(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to "external")
+        videoCollections.add(MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "external")
 
-            val videoUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStore.Video.Media.getContentUri(vol)
-            } else {
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            }
-            queryVideoCollection(context, videoUri, vol, result, seenUris, seenPaths)
-        }
-
-        // 2. Direct Car USB / Secondary Volume directory scan fallback:
-        // Many Android 6-9 car head units mount FAT32/exFAT USB sticks without indexing them into MediaStore.
-        val candidateDirs = LinkedHashSet<File>()
-        for (path in CAR_USB_MOUNT_ROOTS) {
-            val dir = File(path)
-            if (dir.exists() && dir.isDirectory && dir.canRead()) {
-                candidateDirs.add(dir)
-            }
-        }
-
-        // Also inspect LPTubeCar offline download directories so newly downloaded YouTube songs/videos
-        // show up 100% instantaneously even before Android's background MediaScanner runs!
-        runCatching {
-            val appOffline = File(context.getExternalFilesDir(null) ?: context.filesDir, "LPTubeCar")
-            if (appOffline.exists()) candidateDirs.add(appOffline)
-            @Suppress("DEPRECATION")
-            val pubMusic = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "LPTubeCar")
-            if (pubMusic.exists() && pubMusic.canRead()) candidateDirs.add(pubMusic)
-            @Suppress("DEPRECATION")
-            val pubMovies = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "LPTubeCar")
-            if (pubMovies.exists() && pubMovies.canRead()) candidateDirs.add(pubMovies)
-        }
-
-        // Also inspect secondary removable volumes reported by getExternalFilesDirs
-        runCatching {
-            val appDirs = context.getExternalFilesDirs(null)
-            if (appDirs != null && appDirs.size > 1) {
-                for (i in 1 until appDirs.size) {
-                    val d = appDirs[i] ?: continue
-                    val root = extractVolumeRoot(d)
-                    if (root != null && root.exists() && root.canRead()) {
-                        candidateDirs.add(root)
-                    }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                for (vol in MediaStore.getExternalVolumeNames(context)) {
+                    audioCollections.add(MediaStore.Audio.Media.getContentUri(vol) to vol)
+                    videoCollections.add(MediaStore.Video.Media.getContentUri(vol) to vol)
                 }
             }
         }
 
-        for (usbRoot in candidateDirs) {
-            scanUsbDirectoryRecursive(usbRoot, depth = 0, result = result, seenPaths = seenPaths)
+        for ((uri, vol) in audioCollections) {
+            queryMediaStoreSafe(context, uri, vol, isVideo = false, result, seenUris, seenCanonicalPaths)
+        }
+        for ((uri, vol) in videoCollections) {
+            queryMediaStoreSafe(context, uri, vol, isVideo = true, result, seenUris, seenCanonicalPaths)
+        }
+
+        // 2. Direct Filesystem Scan across BOTH Internal Storage (/sdcard, /storage/emulated/0) AND ALL USB/SD Drives!
+        // Essential on Car Head Units where Android's background MediaScanner is disabled by factory firmware.
+        val candidateRoots = discoverAllReadableStorageRoots(context)
+        for (root in candidateRoots) {
+            scanDirectoryRecursive(
+                dir = root,
+                depth = 0,
+                result = result,
+                seenPaths = seenCanonicalPaths
+            )
+        }
+
+        // 3. Scan any user-selected SAF folders ("Chọn Thư Mục" - works with zero storage permissions!)
+        for (uriStr in getSavedFolderTreeUris(context)) {
+            runCatching {
+                val treeDoc = DocumentFile.fromTreeUri(context, Uri.parse(uriStr))
+                if (treeDoc != null && treeDoc.exists()) {
+                    scanDocumentTreeRecursive(treeDoc, depth = 0, result = result, seenUris = seenUris)
+                }
+            }
         }
 
         result.sortBy { it.title.lowercase(Locale.ROOT) }
         result
     }
 
-    private fun queryAudioCollection(
+    private fun discoverAllReadableStorageRoots(context: Context): List<File> {
+        val roots = LinkedHashSet<File>()
+        val seenCanonical = HashSet<String>()
+
+        fun tryAddRoot(dir: File?) {
+            if (dir == null) return
+            runCatching {
+                if (dir.exists() && dir.isDirectory && dir.canRead()) {
+                    val canon = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+                    // Avoid scanning root "/" or "/system"
+                    if (canon != "/" && !canon.startsWith("/system") && !canon.startsWith("/proc")) {
+                        if (seenCanonical.add(canon)) {
+                            roots.add(dir)
+                        }
+                    }
+                }
+            }
+        }
+
+        // App's own offline download directory (always readable without any permission!)
+        tryAddRoot(File(context.getExternalFilesDir(null) ?: context.filesDir, "LPTubeCar"))
+
+        // Primary internal shared storage (/storage/emulated/0)
+        @Suppress("DEPRECATION")
+        tryAddRoot(Environment.getExternalStorageDirectory())
+        @Suppress("DEPRECATION")
+        tryAddRoot(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC))
+        @Suppress("DEPRECATION")
+        tryAddRoot(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
+        @Suppress("DEPRECATION")
+        tryAddRoot(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES))
+
+        // ALL volumes reported by getExternalFilesDirs(null), STARTING FROM INDEX 0 (Internal + SD + USB)!
+        runCatching {
+            context.getExternalFilesDirs(null)?.forEach { appDir ->
+                if (appDir != null) {
+                    tryAddRoot(extractVolumeRoot(appDir))
+                }
+            }
+        }
+
+        // StorageManager volumes (Android 7.0+ / Android 11+ getDirectory())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching {
+                val sm = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    sm?.storageVolumes?.forEach { sv ->
+                        tryAddRoot(sv.directory)
+                    }
+                }
+            }
+        }
+
+        // Enumerate children of /storage and /mnt/media_rw (catches UUID USB drives like /storage/1A2B-3C4D!)
+        for (parentPath in listOf("/storage", "/mnt/media_rw", "/mnt")) {
+            runCatching {
+                File(parentPath).listFiles()?.forEach { child ->
+                    if (!child.name.equals("self", ignoreCase = true) &&
+                        !child.name.equals("emulated", ignoreCase = true)
+                    ) {
+                        tryAddRoot(child)
+                    } else if (child.name.equals("emulated", ignoreCase = true)) {
+                        tryAddRoot(File(child, "0"))
+                    }
+                }
+            }
+        }
+
+        // Parse /proc/mounts for any vfat / exfat / ntfs / sdfat / fuse USB & SD mounts
+        runCatching {
+            val mountsFile = File("/proc/mounts")
+            if (mountsFile.canRead()) {
+                mountsFile.forEachLine { line ->
+                    val parts = line.split(' ')
+                    if (parts.size >= 3) {
+                        val mountPoint = parts[1]
+                        val fsType = parts[2].lowercase(Locale.ROOT)
+                        if ((mountPoint.startsWith("/storage/") || mountPoint.startsWith("/mnt/")) &&
+                            (fsType.contains("fat") || fsType.contains("ntfs") ||
+                                fsType.contains("fuse") || fsType.contains("sdcardfs"))
+                        ) {
+                            tryAddRoot(File(mountPoint))
+                        }
+                    }
+                }
+            }
+        }
+
+        for (known in KNOWN_STORAGE_ROOTS) {
+            tryAddRoot(File(known))
+        }
+
+        return roots.toList()
+    }
+
+    private fun queryMediaStoreSafe(
         context: Context,
         collection: Uri,
         volumeName: String,
+        isVideo: Boolean,
         out: MutableList<MediaTrack>,
         seenUris: MutableSet<String>,
         seenPaths: MutableSet<String>
     ) {
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.DISPLAY_NAME,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.SIZE,
-            MediaStore.Audio.Media.DATA
-        )
-        val selection = "${MediaStore.Audio.Media.DURATION} >= 3000 OR ${MediaStore.Audio.Media.DURATION} IS NULL"
-
+        // Use null projection & null selection so custom Car Head Unit MediaProviders never fail on missing columns or duration=0!
         runCatching {
-            context.contentResolver.query(collection, projection, selection, null, null)?.use { c ->
-                val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleCol = c.getColumnIndex(MediaStore.Audio.Media.TITLE)
-                val nameCol = c.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
-                val artistCol = c.getColumnIndex(MediaStore.Audio.Media.ARTIST)
-                val durCol = c.getColumnIndex(MediaStore.Audio.Media.DURATION)
-                val sizeCol = c.getColumnIndex(MediaStore.Audio.Media.SIZE)
-                val dataCol = c.getColumnIndex(MediaStore.Audio.Media.DATA)
+            context.contentResolver.query(collection, null, null, null, null)?.use { c ->
+                val idCol = c.getColumnIndex(MediaStore.MediaColumns._ID)
+                if (idCol < 0) return
+                val titleCol = c.getColumnIndex(MediaStore.MediaColumns.TITLE)
+                val nameCol = c.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                val durCol = c.getColumnIndex("duration")
+                val sizeCol = c.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                val dataCol = c.getColumnIndex(MediaStore.MediaColumns.DATA)
+                val artistCol = c.getColumnIndex("artist")
 
                 while (c.moveToNext()) {
                     val id = c.getLong(idCol)
                     val contentUri = ContentUris.withAppendedId(collection, id).toString()
-                    if (!seenUris.add(contentUri)) continue
 
                     val rawPath = if (dataCol >= 0) c.getString(dataCol) ?: "" else ""
-                    if (rawPath.isNotEmpty()) seenPaths.add(rawPath)
+                    val canonPath = if (rawPath.isNotBlank()) {
+                        runCatching { File(rawPath).canonicalPath }.getOrDefault(rawPath)
+                    } else {
+                        ""
+                    }
 
                     val displayName = if (nameCol >= 0) c.getString(nameCol) ?: "" else ""
+                    val ext = displayName.substringAfterLast('.', rawPath.substringAfterLast('.', ""))
+                        .lowercase(Locale.ROOT)
+
+                    // Skip tiny system ringtones / UI click sounds (< 8 KB) while keeping all real MP3/MP4 files
+                    val sizeBytes = if (sizeCol >= 0) c.getLong(sizeCol) else 0L
+                    if (sizeBytes in 1..8191) continue
+                    if (rawPath.startsWith("/system/")) continue
+
+                    // Verify extension if available
+                    if (ext.isNotEmpty() && !AUDIO_EXTS.contains(ext) && !VIDEO_EXTS.contains(ext)) {
+                        continue
+                    }
+
+                    if (!seenUris.add(contentUri)) continue
+                    if (canonPath.isNotEmpty() && !seenPaths.add(canonPath)) continue
+
                     val rawTitle = if (titleCol >= 0) c.getString(titleCol) ?: "" else ""
+                    val fallbackName = if (rawPath.isNotBlank()) File(rawPath).nameWithoutExtension else ""
                     val title = displayName.substringBeforeLast('.').ifBlank {
-                        rawTitle.ifBlank { "Bản nhạc #$id" }
+                        rawTitle.ifBlank { fallbackName.ifBlank { "Media #$id" } }
                     }
 
                     val artist = (if (artistCol >= 0) c.getString(artistCol) else null)
                         ?.takeIf { it.isNotBlank() && it != "<unknown>" }
                         ?: ""
-                    val sizeBytes = if (sizeCol >= 0) c.getLong(sizeCol) else 0L
                     val durMs = if (durCol >= 0) c.getLong(durCol) else 0L
 
                     val origin = detectOrigin(volumeName, rawPath)
@@ -162,81 +273,22 @@ object StorageScanner {
                     subParts.add(folder)
                     if (sizeBytes > 0) subParts.add(formatSizeMb(sizeBytes))
 
-                    out.add(
-                        MediaTrack(
-                            id = "loc_aud_${volumeName}_$id",
-                            title = title,
-                            subtitle = subParts.joinToString(" · "),
-                            durationText = formatDurationMs(durMs),
-                            durationSec = (durMs / 1000L).coerceAtLeast(0L),
-                            uriOrVideoId = contentUri,
-                            sourceType = SourceType.LOCAL_AUDIO,
-                            storageOrigin = origin,
-                            folderPath = folder
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    private fun queryVideoCollection(
-        context: Context,
-        collection: Uri,
-        volumeName: String,
-        out: MutableList<MediaTrack>,
-        seenUris: MutableSet<String>,
-        seenPaths: MutableSet<String>
-    ) {
-        val projection = arrayOf(
-            MediaStore.Video.Media._ID,
-            MediaStore.Video.Media.TITLE,
-            MediaStore.Video.Media.DISPLAY_NAME,
-            MediaStore.Video.Media.DURATION,
-            MediaStore.Video.Media.SIZE,
-            MediaStore.Video.Media.DATA
-        )
-
-        runCatching {
-            context.contentResolver.query(collection, projection, null, null, null)?.use { c ->
-                val idCol = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-                val titleCol = c.getColumnIndex(MediaStore.Video.Media.TITLE)
-                val nameCol = c.getColumnIndex(MediaStore.Video.Media.DISPLAY_NAME)
-                val durCol = c.getColumnIndex(MediaStore.Video.Media.DURATION)
-                val sizeCol = c.getColumnIndex(MediaStore.Video.Media.SIZE)
-                val dataCol = c.getColumnIndex(MediaStore.Video.Media.DATA)
-
-                while (c.moveToNext()) {
-                    val id = c.getLong(idCol)
-                    val contentUri = ContentUris.withAppendedId(collection, id).toString()
-                    if (!seenUris.add(contentUri)) continue
-
-                    val rawPath = if (dataCol >= 0) c.getString(dataCol) ?: "" else ""
-                    if (rawPath.isNotEmpty()) seenPaths.add(rawPath)
-
-                    val displayName = if (nameCol >= 0) c.getString(nameCol) ?: "" else ""
-                    val rawTitle = if (titleCol >= 0) c.getString(titleCol) ?: "" else ""
-                    val title = displayName.substringBeforeLast('.').ifBlank {
-                        rawTitle.ifBlank { "Video #$id" }
+                    val actualIsVideo = isVideo || VIDEO_EXTS.contains(ext)
+                    val durLabel = if (durMs > 0L) {
+                        formatDurationMs(durMs)
+                    } else {
+                        ext.uppercase(Locale.ROOT).ifBlank { if (actualIsVideo) "MP4" else "MP3" }
                     }
 
-                    val sizeBytes = if (sizeCol >= 0) c.getLong(sizeCol) else 0L
-                    val durMs = if (durCol >= 0) c.getLong(durCol) else 0L
-                    val origin = detectOrigin(volumeName, rawPath)
-                    val folder = extractFolderLabel(rawPath, volumeName)
-
                     out.add(
                         MediaTrack(
-                            id = "loc_vid_${volumeName}_$id",
+                            id = "ms_${if (actualIsVideo) "vid" else "aud"}_${volumeName}_$id",
                             title = title,
-                            subtitle = listOfNotNull(
-                                folder,
-                                sizeBytes.takeIf { it > 0 }?.let(::formatSizeMb)
-                            ).joinToString(" · "),
-                            durationText = formatDurationMs(durMs),
+                            subtitle = subParts.joinToString(" · "),
+                            durationText = durLabel,
                             durationSec = (durMs / 1000L).coerceAtLeast(0L),
                             uriOrVideoId = contentUri,
-                            sourceType = SourceType.LOCAL_VIDEO,
+                            sourceType = if (actualIsVideo) SourceType.LOCAL_VIDEO else SourceType.LOCAL_AUDIO,
                             storageOrigin = origin,
                             folderPath = folder
                         )
@@ -246,25 +298,23 @@ object StorageScanner {
         }
     }
 
-    private fun scanUsbDirectoryRecursive(
+    private fun scanDirectoryRecursive(
         dir: File,
         depth: Int,
         result: MutableList<MediaTrack>,
         seenPaths: MutableSet<String>
     ) {
-        if (depth > 5 || result.size > 2500) return
-        val files = dir.listFiles() ?: return
+        if (depth > 6 || result.size > 3000) return
+        val files = runCatching { dir.listFiles() }.getOrNull() ?: return
+
         for (f in files) {
-            if (f.name.startsWith(".")) continue
+            val name = f.name
+            if (name.startsWith(".")) continue
             if (f.isDirectory) {
-                if (!f.name.equals("Android", ignoreCase = true) &&
-                    !f.name.equals("LOST.DIR", ignoreCase = true)
-                ) {
-                    scanUsbDirectoryRecursive(f, depth + 1, result, seenPaths)
-                }
-            } else if (f.isFile && f.length() > 16 * 1024) {
-                val abs = f.absolutePath
-                if (seenPaths.contains(abs)) continue
+                // Allow scanning LPTubeCar offline dir, skip Android/obb/cache system folders
+                if (SKIP_DIRS.contains(name.lowercase(Locale.ROOT))) continue
+                scanDirectoryRecursive(f, depth + 1, result, seenPaths)
+            } else if (f.isFile && f.length() > 4096) {
                 val ext = f.extension.lowercase(Locale.ROOT)
                 val srcType = when {
                     AUDIO_EXTS.contains(ext) -> SourceType.LOCAL_AUDIO
@@ -272,21 +322,72 @@ object StorageScanner {
                     else -> null
                 } ?: continue
 
-                seenPaths.add(abs)
-                val origin = detectOrigin("", abs)
-                val folder = f.parentFile?.name?.let { "/$it" } ?: "/USB"
+                val canon = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
+                if (!seenPaths.add(canon)) continue
+
+                val origin = detectOrigin("", canon)
+                val folder = f.parentFile?.name?.let { "/$it" } ?: "/Bộ nhớ"
+                val safeFileUri = Uri.fromFile(f).toString()
 
                 result.add(
                     MediaTrack(
-                        id = "usb_file_${abs.hashCode()}",
+                        id = "file_${canon.hashCode()}",
                         title = f.nameWithoutExtension,
                         subtitle = "$folder · ${formatSizeMb(f.length())}",
                         durationText = ext.uppercase(Locale.ROOT),
                         durationSec = 0L,
-                        uriOrVideoId = Uri.fromFile(f).toString(),
+                        uriOrVideoId = safeFileUri,
                         sourceType = srcType,
                         storageOrigin = origin,
                         folderPath = folder
+                    )
+                )
+            }
+        }
+    }
+
+    private fun scanDocumentTreeRecursive(
+        folder: DocumentFile,
+        depth: Int,
+        result: MutableList<MediaTrack>,
+        seenUris: MutableSet<String>
+    ) {
+        if (depth > 5 || result.size > 3000) return
+        val children = runCatching { folder.listFiles() }.getOrNull() ?: return
+        val folderLabel = "/${folder.name ?: "Thư mục"}"
+
+        for (doc in children) {
+            val name = doc.name ?: continue
+            if (name.startsWith(".")) continue
+            if (doc.isDirectory) {
+                scanDocumentTreeRecursive(doc, depth + 1, result, seenUris)
+            } else if (doc.isFile) {
+                val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val mime = doc.type ?: ""
+                val srcType = when {
+                    AUDIO_EXTS.contains(ext) || mime.startsWith("audio/") -> SourceType.LOCAL_AUDIO
+                    VIDEO_EXTS.contains(ext) || mime.startsWith("video/") -> SourceType.LOCAL_VIDEO
+                    else -> null
+                } ?: continue
+
+                val uStr = doc.uri.toString()
+                if (!seenUris.add(uStr)) continue
+                val len = doc.length()
+
+                result.add(
+                    MediaTrack(
+                        id = "saf_${uStr.hashCode()}",
+                        title = name.substringBeforeLast('.'),
+                        subtitle = listOfNotNull(
+                            folderLabel,
+                            len.takeIf { it > 0 }?.let(::formatSizeMb)
+                        ).joinToString(" · "),
+                        durationText = ext.uppercase(Locale.ROOT).ifBlank { "MEDIA" },
+                        durationSec = 0L,
+                        uriOrVideoId = uStr,
+                        sourceType = srcType,
+                        storageOrigin = StorageOrigin.USB_DRIVE,
+                        folderPath = folderLabel
                     )
                 )
             }
@@ -338,13 +439,16 @@ object StorageScanner {
         val lowerPath = path.lowercase(Locale.ROOT)
         val lowerVol = volumeName.lowercase(Locale.ROOT)
         return when {
-            lowerPath.contains("usb") || lowerPath.contains("udisk") || lowerPath.contains("otg") ->
-                StorageOrigin.USB_DRIVE
-            lowerVol != "external" && lowerVol != "external_primary" && lowerVol.isNotEmpty() ->
+            lowerPath.contains("usb") || lowerPath.contains("udisk") || lowerPath.contains("otg") ||
+                lowerPath.contains("media_rw") -> StorageOrigin.USB_DRIVE
+            lowerVol.isNotEmpty() && lowerVol != "external" && lowerVol != "external_primary" && lowerVol != "internal" ->
                 StorageOrigin.USB_DRIVE
             lowerPath.contains("sdcard1") || lowerPath.contains("extsd") ->
                 StorageOrigin.SD_CARD
-            !lowerPath.contains("/emulated/") && lowerPath.startsWith("/storage/") && lowerPath.length > 10 ->
+            lowerPath.startsWith("/storage/") &&
+                !lowerPath.startsWith("/storage/emulated") &&
+                !lowerPath.startsWith("/storage/sdcard0") &&
+                !lowerPath.startsWith("/storage/self") ->
                 StorageOrigin.USB_DRIVE
             else -> StorageOrigin.INTERNAL
         }
@@ -355,7 +459,11 @@ object StorageScanner {
             val parent = File(rawPath).parentFile?.name
             if (!parent.isNullOrBlank()) return "/$parent"
         }
-        return if (volumeName == "external" || volumeName == "external_primary") "/Bộ nhớ xe" else "/USB ($volumeName)"
+        return if (volumeName.isEmpty() || volumeName == "external" || volumeName == "external_primary") {
+            "/Bộ nhớ xe"
+        } else {
+            "/USB ($volumeName)"
+        }
     }
 
     private fun formatSizeMb(bytes: Long): String {

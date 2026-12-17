@@ -75,6 +75,22 @@
             android:textColor="@color/car_text_secondary"
             android:textSize="10sp" />
 
+        <TextView
+            android:id="@+id/btnPickFolder"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_tactile_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="Thư mục"
+            android:textColor="@color/car_text_primary"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
         <LinearLayout
             android:id="@+id/btnOpenFile"
             android:layout_width="32dp"
@@ -625,6 +641,22 @@
                     android:textColorHint="@color/car_text_muted"
                     android:textSize="12sp" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/btnSearchSubmit"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_sport_red_button"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="Tìm"
+                android:textColor="@color/car_text_primary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
             <LinearLayout
                 android:id="@+id/btnVoiceSearch"

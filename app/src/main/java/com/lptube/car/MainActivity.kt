@@ -7,8 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
@@ -67,6 +70,7 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_STORAGE_PERMS = 1001
         private const val REQ_VOICE_SEARCH = 1002
         private const val REQ_OPEN_DOCUMENT = 1003
+        private const val REQ_OPEN_FOLDER_TREE = 1004
     }
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -83,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     private var authStatus: GoogleAuthStatus? = null
     private var isVideoFullscreen = false
     private var lastLoadedStageTrackId: String? = null
+    private var permissionRequestedOnce = false
 
     // UI References
     private lateinit var rootAmbient: View
@@ -257,6 +262,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.btnGoogleAccount).setOnClickListener { openGoogleQrDialog() }
 
+        findViewById<View>(R.id.btnPickFolder).setOnClickListener { launchFolderTreePicker() }
         findViewById<View>(R.id.btnOpenFile).setOnClickListener { launchExternalFilePicker() }
 
         findViewById<View>(R.id.btnThemeCycle).setOnClickListener {
@@ -295,11 +301,21 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnNext).setOnClickListener { PlaybackCoordinator.skipNext() }
         findViewById<View>(R.id.btnForward10).setOnClickListener { PlaybackCoordinator.nudgeSeconds(10) }
 
+        findViewById<View>(R.id.btnSearchSubmit).setOnClickListener {
+            hideKeyboard()
+            performSearchSubmit()
+        }
         findViewById<View>(R.id.btnVoiceSearch).setOnClickListener { launchCarVoiceSearch() }
 
         editSearch.setOnEditorActionListener { _, actionId, event ->
-            val isEnter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
-            if (actionId == EditorInfo.IME_ACTION_SEARCH || isEnter) {
+            val isEnter = (event?.keyCode == KeyEvent.KEYCODE_ENTER ||
+                event?.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
+                event.action == KeyEvent.ACTION_DOWN
+            val isImeSubmit = actionId == EditorInfo.IME_ACTION_SEARCH ||
+                actionId == EditorInfo.IME_ACTION_DONE ||
+                actionId == EditorInfo.IME_ACTION_GO ||
+                actionId == EditorInfo.IME_ACTION_SEND
+            if (isImeSubmit || isEnter) {
                 hideKeyboard()
                 performSearchSubmit()
                 true
@@ -425,14 +441,45 @@ class MainActivity : AppCompatActivity() {
         if (filtered.isEmpty()) {
             recyclerTracks.visibility = View.GONE
             emptyStateGroup.visibility = View.VISIBLE
-            txtEmptyMessage.text = if (!hasStoragePermission()) {
-                "Cần cấp quyền Bộ nhớ để quét nhạc MP3 & video MP4 trên đầu xe và USB."
-            } else {
-                "Không tìm thấy file MP3/MP4 phù hợp. Bạn có thể cắm USB nhạc hoặc bấm 'Mở File'."
+            val typedQuery = editSearch.text?.toString()?.trim().orEmpty()
+            when {
+                typedQuery.isNotEmpty() -> {
+                    txtEmptyMessage.text = "Không có bài '$typedQuery' trong bộ nhớ xe. Bạn muốn tìm trên YouTube?"
+                    btnEmptyAction.text = "Tìm '$typedQuery' trên YouTube"
+                    btnEmptyAction.visibility = View.VISIBLE
+                    btnEmptyAction.setOnClickListener {
+                        switchTab(NavTab.YT_HOME)
+                        editSearch.setText(typedQuery)
+                        performSearchSubmit()
+                    }
+                }
+                !hasStoragePermission() -> {
+                    txtEmptyMessage.text =
+                        "Cần cấp quyền Bộ nhớ để đọc file MP3/MP4 có sẵn trên đầu xe (hoặc bấm 'Chọn Thư Mục' ở góc trên)."
+                    btnEmptyAction.text =
+                        if (permissionRequestedOnce) "Mở Cài Đặt Cấp Quyền Bộ Nhớ" else "Cấp Quyền Đọc MP3 & USB"
+                    btnEmptyAction.visibility = View.VISIBLE
+                    btnEmptyAction.setOnClickListener {
+                        if (permissionRequestedOnce &&
+                            !ActivityCompat.shouldShowRequestPermissionRationale(
+                                this,
+                                Manifest.permission.READ_EXTERNAL_STORAGE
+                            )
+                        ) {
+                            openSystemStoragePermissionSettings()
+                        } else {
+                            checkAndLoadStorage()
+                        }
+                    }
+                }
+                else -> {
+                    txtEmptyMessage.text =
+                        "Chưa thấy file nhạc trong thư mục chuẩn. Hãy bấm nút dưới để chọn thư mục chứa nhạc MP3/MP4 trên đầu xe."
+                    btnEmptyAction.text = "Chọn Thư Mục Chứa Nhạc / USB"
+                    btnEmptyAction.visibility = View.VISIBLE
+                    btnEmptyAction.setOnClickListener { launchFolderTreePicker() }
+                }
             }
-            btnEmptyAction.text = if (!hasStoragePermission()) "Cấp quyền đọc USB & Bộ nhớ" else "Quét lại USB & Bộ nhớ"
-            btnEmptyAction.visibility = View.VISIBLE
-            btnEmptyAction.setOnClickListener { checkAndLoadStorage() }
         } else {
             emptyStateGroup.visibility = View.GONE
             recyclerTracks.visibility = View.VISIBLE
@@ -736,36 +783,71 @@ class MainActivity : AppCompatActivity() {
     private fun requiredStoragePermissions(): Array<String> {
         return when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE,
                 Manifest.permission.READ_MEDIA_AUDIO,
                 Manifest.permission.READ_MEDIA_VIDEO,
                 Manifest.permission.POST_NOTIFICATIONS
             )
-            Build.VERSION.SDK_INT <= Build.VERSION_CODES.P -> arrayOf(
+            else -> arrayOf(
                 Manifest.permission.READ_EXTERNAL_STORAGE,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE
             )
-            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
     }
 
     private fun hasStoragePermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
+            return true
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) ==
                 PackageManager.PERMISSION_GRANTED
         } else {
-            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED
+            false
         }
     }
 
     private fun checkAndLoadStorage() {
-        if (hasStoragePermission()) {
-            refreshLocalAndUsbMedia()
-        } else {
+        // Always attempt scan right away too (reads MediaStore/public dirs/saved SAF folders even before grant!)
+        refreshLocalAndUsbMedia()
+        if (!hasStoragePermission()) {
+            permissionRequestedOnce = true
             ActivityCompat.requestPermissions(this, requiredStoragePermissions(), REQ_STORAGE_PERMS)
-            applyLocalFiltersAndDisplay()
+        }
+    }
+
+    private fun openSystemStoragePermissionSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val allFilesIntent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            if (runCatching { startActivity(allFilesIntent) }.isSuccess) return
+        }
+        val appDetails = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$packageName")
+        )
+        runCatching { startActivity(appDetails) }
+            .onFailure { launchFolderTreePicker() }
+    }
+
+    private fun launchFolderTreePicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_OPEN_FOLDER_TREE)
+        } catch (_: Throwable) {
+            launchExternalFilePicker()
         }
     }
 
@@ -859,6 +941,18 @@ class MainActivity : AppCompatActivity() {
                 }
                 val track = StorageScanner.buildTrackFromPickedUri(this, uri)
                 PlaybackCoordinator.startAndPlay(this, track, listOf(track))
+            }
+            REQ_OPEN_FOLDER_TREE -> {
+                val treeUri = data.data ?: return
+                runCatching {
+                    contentResolver.takePersistableUriPermission(
+                        treeUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+                StorageScanner.saveCustomFolderTreeUri(this, treeUri)
+                Toast.makeText(this, "Đang quét nhạc MP3/MP4 trong thư mục đã chọn...", Toast.LENGTH_SHORT).show()
+                refreshLocalAndUsbMedia()
             }
         }
     }
