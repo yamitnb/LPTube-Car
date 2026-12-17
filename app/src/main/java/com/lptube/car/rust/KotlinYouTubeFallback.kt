@@ -136,13 +136,13 @@ object KotlinYouTubeFallback {
                     put("contentCheckOk", true)
                     put("racyCheckOk", true)
                 }
-                val raw = runCatching {
+                val raw = try {
                     httpPostJson(
                         urlStr = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
                         userAgent = ua,
                         body = body.toString()
                     )
-                }.getOrElse { e ->
+                } catch (e: Throwable) {
                     lastErr = e.message ?: "Lỗi kết nối mạng"
                     continue
                 }
