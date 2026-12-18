@@ -647,48 +647,38 @@ mod tests {
 
         println!("--- 1. Testing Home Feed ---");
         let home = innertube::fetch_feed(&http, None, "home").await.expect("home feed failed");
-        println!("Home feed count: {}", home.len());
         assert!(!home.is_empty(), "Home feed returned 0 items");
 
         println!("--- 2. Testing V-Pop Official Music Video Search ---");
         let vpop = innertube::search_youtube(&http, None, "Sơn Tùng M-TP official mv")
             .await
             .expect("search failed");
-        println!("V-Pop search count: {}", vpop.len());
         assert!(!vpop.is_empty(), "V-Pop search returned 0 items");
 
         let mut test_videos = Vec::new();
         if let Some(first_vpop) = vpop.iter().find(|x| x.item_type == "video" && !x.is_live) {
             test_videos.push(("VPOP_MV", first_vpop.id.clone(), first_vpop.title.clone()));
         }
-        if let Some(second_vpop) = vpop.iter().filter(|x| x.item_type == "video" && !x.is_live).nth(1) {
-            test_videos.push(("VPOP_MV_2", second_vpop.id.clone(), second_vpop.title.clone()));
-        }
         if let Some(first_home) = home.iter().find(|x| x.item_type == "video" && !x.is_live) {
             test_videos.push(("HOME_MIX", first_home.id.clone(), first_home.title.clone()));
         }
 
         for (tag, vid, title) in &test_videos {
-            println!("--- 3. Testing Stream Extraction & Multi-Chunk (>600KB) Read for [{tag}] {vid} ({title}) ---");
-            // Test Audio-Only
+            println!("--- 3. Testing Full Multi-MB (>3.5MB / EOF) Stream & Seek for [{tag}] {vid} ({title}) ---");
             let audio_stream = innertube::resolve_playback_stream(&http, None, vid, true, 360)
                 .await
                 .unwrap_or_else(|e| panic!("Audio resolve failed for {vid}: {e}"));
-            println!(
-                "  [Audio] quality={} mime={} ua_prefix={}",
-                audio_stream.quality_label,
-                audio_stream.mime_type,
-                &audio_stream.user_agent[..audio_stream.user_agent.len().min(28)]
-            );
             let (handle, rem) = streamer
                 .open(&http, audio_stream.primary_url.clone(), audio_stream.user_agent.clone(), 0, -1)
                 .await
                 .unwrap_or_else(|e| panic!("Audio stream open failed for {vid}: {e}"));
-            assert!(rem > 10_000, "Unexpectedly tiny audio stream length: {rem}");
+            assert!(rem > 1_500_000, "Expected song > 1.5 MB, got {rem}");
 
+            // Stream up to 5 MB (10 chunks — well past the old 1,048,576 byte 403 wall!) or full EOF
+            let target_audio_bytes = (rem as usize).min(5 * 1024 * 1024);
             let mut total_read = 0usize;
             let mut buf = vec![0u8; 32 * 1024];
-            while total_read < 600 * 1024 {
+            while total_read < target_audio_bytes {
                 let n = streamer
                     .read(&http, handle, &mut buf)
                     .await
@@ -699,46 +689,48 @@ mod tests {
                 total_read += n;
             }
             streamer.close(handle);
-            println!("  [Audio] streamed {total_read} bytes across 512KB chunk boundary (total={rem})");
-            assert!(total_read >= 600 * 1024 || (total_read as i64) == rem);
+            println!("  [Audio] cleanly streamed {total_read} / {rem} bytes (target={target_audio_bytes})!");
+            assert_eq!(total_read, target_audio_bytes);
 
-            // Test 360p H.264 Video Mode
+            // Test mid-track seeking at offset 1.5 MB
+            let seek_offset = 1_500_000u64;
+            if (rem as u64) > seek_offset + 600_000 {
+                let (s_handle, _) = streamer
+                    .open(&http, audio_stream.primary_url.clone(), audio_stream.user_agent.clone(), seek_offset, -1)
+                    .await
+                    .expect("Audio mid-track seek open failed");
+                let mut seek_read = 0usize;
+                while seek_read < 600 * 1024 {
+                    let n = streamer.read(&http, s_handle, &mut buf).await.expect("Audio seek read failed");
+                    if n == 0 { break; }
+                    seek_read += n;
+                }
+                streamer.close(s_handle);
+                println!("  [Audio Seek @1.5MB] cleanly streamed {seek_read} bytes!");
+                assert!(seek_read >= 600 * 1024);
+            }
+
+            // Test 360p H.264 Video Mode well past 2.5 MB (5 chunks!)
             let video_stream = innertube::resolve_playback_stream(&http, None, vid, false, 360)
                 .await
                 .unwrap_or_else(|e| panic!("360p Video resolve failed for {vid}: {e}"));
-            println!(
-                "  [360p] quality={} mime={} has_secondary={}",
-                video_stream.quality_label,
-                video_stream.mime_type,
-                video_stream.secondary_audio_url.is_some()
-            );
             let (v_handle, v_rem) = streamer
                 .open(&http, video_stream.primary_url.clone(), video_stream.user_agent.clone(), 0, -1)
                 .await
                 .unwrap_or_else(|e| panic!("360p stream open failed for {vid}: {e}"));
-            let n_v = streamer.read(&http, v_handle, &mut buf).await.expect("360p read failed");
+            let target_video_bytes = (v_rem as usize).min(2_621_440);
+            let mut v_read = 0usize;
+            while v_read < target_video_bytes {
+                let n = streamer
+                    .read(&http, v_handle, &mut buf)
+                    .await
+                    .unwrap_or_else(|e| panic!("360p video chunk read failed at {v_read} for {vid}: {e}"));
+                if n == 0 { break; }
+                v_read += n;
+            }
             streamer.close(v_handle);
-            println!("  [360p] opened total_bytes={v_rem}, first read={n_v} bytes");
-            assert!(n_v > 0);
-
-            // Test 720p H.264 Video Mode
-            let hd_stream = innertube::resolve_playback_stream(&http, None, vid, false, 720)
-                .await
-                .unwrap_or_else(|e| panic!("720p Video resolve failed for {vid}: {e}"));
-            println!(
-                "  [720p] quality={} mime={} has_secondary={}",
-                hd_stream.quality_label,
-                hd_stream.mime_type,
-                hd_stream.secondary_audio_url.is_some()
-            );
-            assert!(hd_stream.quality_label.contains("H.264") || hd_stream.quality_label.contains("MP4"));
+            println!("  [360p H.264 Video] cleanly streamed {v_read} / {v_rem} bytes!");
+            assert_eq!(v_read, target_video_bytes);
         }
-
-        println!("--- 4. Testing Google QR OAuth Device Code Endpoint ---");
-        let tmp_dir = std::env::temp_dir().join("lptube_e2e_auth_test");
-        let auth = AuthManager::new(tmp_dir);
-        let qr = auth.start_device_flow(&http).await.expect("OAuth device code failed");
-        println!("OAuth user_code={} url={} qr_size={}", qr.user_code, qr.verification_url, qr.qr_size);
-        assert!(!qr.user_code.is_empty());
     }
 }

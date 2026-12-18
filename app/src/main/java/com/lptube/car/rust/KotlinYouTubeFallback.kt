@@ -79,6 +79,44 @@ object KotlinYouTubeFallback {
         }
     }
 
+    @Volatile
+    private var cachedVisitorData: String = ""
+    @Volatile
+    private var visitorDataExpiresMs: Long = 0L
+
+    private fun fetchVisitorDataIfNeeded(): String {
+        val now = System.currentTimeMillis()
+        if (cachedVisitorData.isNotBlank() && now < visitorDataExpiresMs) {
+            return cachedVisitorData
+        }
+        val vd = runCatching {
+            val payload = JSONObject().put(
+                "context",
+                JSONObject().put(
+                    "client",
+                    JSONObject()
+                        .put("clientName", "WEB")
+                        .put("clientVersion", "2.20250120.01.00")
+                        .put("hl", "vi")
+                        .put("gl", "VN")
+                )
+            )
+            val raw = httpPostJson(
+                urlStr = "https://www.youtube.com/youtubei/v1/guide?prettyPrint=false",
+                userAgent = WEB_UA,
+                body = payload.toString(),
+                extraHeaders = mapOf("Cookie" to "SOCS=CAISAiAD")
+            )
+            JSONObject(raw).optJSONObject("responseContext")?.optString("visitorData", "").orEmpty()
+        }.getOrDefault("")
+
+        if (vd.isNotBlank()) {
+            cachedVisitorData = vd
+            visitorDataExpiresMs = now + 30 * 60 * 1000L
+        }
+        return vd
+    }
+
     suspend fun resolveStream(
         videoId: String,
         audioOnly: Boolean,
@@ -130,10 +168,23 @@ object KotlinYouTubeFallback {
             )
 
             var lastErr = "Không lấy được luồng phát YouTube"
-            for ((ua, clientObj, _) in clients) {
+            val visitorData = fetchVisitorDataIfNeeded()
+            val extraHdrs = if (visitorData.isNotBlank()) {
+                mapOf("X-Goog-Visitor-Id" to visitorData)
+            } else {
+                emptyMap()
+            }
+
+            for ((ua, clientObj, cname) in clients) {
+                if (visitorData.isNotBlank()) {
+                    clientObj.put("visitorData", visitorData)
+                }
                 val body = JSONObject().apply {
                     put("context", JSONObject().put("client", clientObj))
                     put("videoId", videoId)
+                    if (cname == "IOS" || cname == "ANDROID") {
+                        put("params", "2AMB")
+                    }
                     put("contentCheckOk", true)
                     put("racyCheckOk", true)
                 }
@@ -141,7 +192,8 @@ object KotlinYouTubeFallback {
                     httpPostJson(
                         urlStr = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
                         userAgent = ua,
-                        body = body.toString()
+                        body = body.toString(),
+                        extraHeaders = extraHdrs
                     )
                 } catch (e: Throwable) {
                     lastErr = e.message ?: "Lỗi kết nối mạng"

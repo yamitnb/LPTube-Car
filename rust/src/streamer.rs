@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use bytes::Bytes;
 use reqwest::{header, Client, StatusCode};
@@ -51,28 +52,8 @@ impl StreamManager {
         };
 
         let range_hdr = format!("bytes={start_offset}-{first_end}");
-        let resp = http
-            .get(&url)
-            .header(header::USER_AGENT, &user_agent)
-            .header(header::RANGE, range_hdr)
-            .send()
-            .await
-            .map_err(|e| format!("Stream open network error: {e}"))?;
-
-        if !resp.status().is_success() && resp.status() != StatusCode::PARTIAL_CONTENT {
-            return Err(format!("Stream HTTP status {}", resp.status()));
-        }
-
-        // Parse Content-Range: bytes start-end/total
-        let total_size = resp
-            .headers()
-            .get(header::CONTENT_RANGE)
-            .and_then(|h| h.to_str().ok())
-            .and_then(parse_content_range_total)
-            .or_else(|| {
-                resp.content_length()
-                    .map(|len| start_offset.saturating_add(len))
-            });
+        let (total_size, first_bytes) =
+            fetch_range_chunk_with_retry(http, &url, &user_agent, start_offset, &range_hdr).await?;
 
         let end_exclusive = match (requested_length > 0, total_size) {
             (true, Some(tot)) => Some((start_offset + requested_length as u64).min(tot)),
@@ -84,11 +65,6 @@ impl StreamManager {
         let remaining = end_exclusive
             .map(|end| (end.saturating_sub(start_offset)) as i64)
             .unwrap_or(-1);
-
-        let first_bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| format!("Stream initial chunk error: {e}"))?;
 
         let read_len = first_bytes.len() as u64;
         let eof = read_len == 0
@@ -160,22 +136,7 @@ impl StreamManager {
 
         let (url, ua, start, end) = fetch_params;
         let range_hdr = format!("bytes={start}-{end}");
-        let resp = http
-            .get(&url)
-            .header(header::USER_AGENT, &ua)
-            .header(header::RANGE, range_hdr)
-            .send()
-            .await
-            .map_err(|e| format!("Chunk read error: {e}"))?;
-
-        if !resp.status().is_success() && resp.status() != StatusCode::PARTIAL_CONTENT {
-            return Err(format!("Chunk HTTP status {}", resp.status()));
-        }
-
-        let chunk = resp
-            .bytes()
-            .await
-            .map_err(|e| format!("Chunk payload error: {e}"))?;
+        let (_, chunk) = fetch_range_chunk_with_retry(http, &url, &ua, start, &range_hdr).await?;
 
         let mut map = self.sessions.lock().unwrap();
         let sess = map
@@ -215,4 +176,66 @@ pub fn parse_content_range_total(header_val: &str) -> Option<u64> {
     } else {
         slash_part.parse::<u64>().ok()
     }
+}
+
+/// Resilient 3-attempt chunked HTTP Range reader so brief 4G cell-tower handoffs while driving
+/// never drop the stream or trigger ExoPlayer `Source error`.
+async fn fetch_range_chunk_with_retry(
+    http: &Client,
+    url: &str,
+    user_agent: &str,
+    start_offset: u64,
+    range_hdr: &str,
+) -> Result<(Option<u64>, Bytes), String> {
+    let mut last_err = String::from("Unknown stream error");
+    for attempt in 1..=3u64 {
+        let send_res = http
+            .get(url)
+            .header(header::USER_AGENT, user_agent)
+            .header(header::RANGE, range_hdr)
+            .send()
+            .await;
+
+        match send_res {
+            Ok(resp)
+                if resp.status().is_success() || resp.status() == StatusCode::PARTIAL_CONTENT =>
+            {
+                let total_size = resp
+                    .headers()
+                    .get(header::CONTENT_RANGE)
+                    .and_then(|h| h.to_str().ok())
+                    .and_then(parse_content_range_total)
+                    .or_else(|| {
+                        resp.content_length()
+                            .map(|len| start_offset.saturating_add(len))
+                    });
+
+                match resp.bytes().await {
+                    Ok(bytes) => return Ok((total_size, bytes)),
+                    Err(e) => {
+                        last_err = format!("Chunk payload error: {e}");
+                    }
+                }
+            }
+            Ok(resp) => {
+                let code = resp.status();
+                last_err = format!("Chunk HTTP status {code}");
+                // Do not retry permanent 4xx client errors (except 408/429)
+                if code.is_client_error()
+                    && code != StatusCode::REQUEST_TIMEOUT
+                    && code != StatusCode::TOO_MANY_REQUESTS
+                {
+                    return Err(last_err);
+                }
+            }
+            Err(e) => {
+                last_err = format!("Chunk network error: {e}");
+            }
+        }
+
+        if attempt < 3 {
+            tokio::time::sleep(Duration::from_millis(350 * attempt)).await;
+        }
+    }
+    Err(last_err)
 }

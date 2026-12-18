@@ -153,6 +153,7 @@ class CarPlaybackService : MediaSessionService() {
     private var queue: MutableList<MediaTrack> = ArrayList()
     private var currentIndex: Int = 0
     private var autoRecoveredVideoToAudio: Boolean = false
+    private var autoRefreshedExpiredStream: Boolean = false
     @Volatile
     private var activeUserAgent: String = "Mozilla/5.0"
 
@@ -334,8 +335,8 @@ class CarPlaybackService : MediaSessionService() {
 
                     override fun onPlayerError(error: PlaybackException) {
                         val activeTrack = queue.getOrNull(currentIndex)
-                        // If a Car Head Unit's hardware video decoder or dual-stream sync fails in Video mode,
-                        // automatically fall back to single-stream M4A Audio-Only so music keeps playing!
+                        val resumePos = currentPosition.coerceAtLeast(0L)
+                        // 1. If a Car Head Unit's hardware video decoder fails in Video mode, switch to Audio-Only
                         if (activeTrack?.sourceType == SourceType.YOUTUBE_VIDEO &&
                             !stateStore.audioOnlyMode &&
                             !autoRecoveredVideoToAudio
@@ -349,8 +350,19 @@ class CarPlaybackService : MediaSessionService() {
                                     qualityLabel = "Tự chuyển Chỉ Nhạc..."
                                 )
                             }
-                            val pos = currentPosition.coerceAtLeast(0L)
-                            loadCurrentTrack(startPositionMs = pos, autoPlay = true, isAutoRecovery = true)
+                            loadCurrentTrack(startPositionMs = resumePos, autoPlay = true, isAutoRecovery = true)
+                            return
+                        }
+
+                        // 2. If a paused YouTube stream URL expired or dropped on 4G, re-resolve fresh URL once!
+                        if (activeTrack?.sourceType == SourceType.YOUTUBE_VIDEO &&
+                            !autoRefreshedExpiredStream
+                        ) {
+                            autoRefreshedExpiredStream = true
+                            PlaybackCoordinator.updateState {
+                                it.copy(qualityLabel = "Đang làm mới luồng...")
+                            }
+                            loadCurrentTrack(startPositionMs = resumePos, autoPlay = true, isAutoRecovery = true)
                             return
                         }
 
@@ -484,6 +496,7 @@ class CarPlaybackService : MediaSessionService() {
         resolveJob?.cancel()
         if (!isAutoRecovery) {
             autoRecoveredVideoToAudio = false
+            autoRefreshedExpiredStream = false
         }
         CarNetworkHelper.ensureInternetNetworkBound(this)
 

@@ -1,8 +1,67 @@
+use std::sync::RwLock;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use reqwest::{header, Client};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::auth::{extract_yt_text, TV_USER_AGENT};
+
+static CACHED_VISITOR_DATA: RwLock<Option<(String, u64)>> = RwLock::new(None);
+
+/// Fetches and caches a fresh YouTube `visitorData` session token for 30 minutes so
+/// `ANDROID` and `IOS` streams stay valid from 0 bytes all the way to EOF without 1 MB throttling.
+async fn get_or_fetch_visitor_data(http: &Client) -> Option<String> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    if let Ok(guard) = CACHED_VISITOR_DATA.read() {
+        if let Some((ref tok, exp)) = *guard {
+            if now < exp && !tok.is_empty() {
+                return Some(tok.clone());
+            }
+        }
+    }
+
+    let body = json!({
+        "context": {
+            "client": {
+                "clientName": "WEB",
+                "clientVersion": "2.20250120.01.00",
+                "hl": "vi",
+                "gl": "VN"
+            }
+        }
+    });
+
+    let resp = http
+        .post("https://www.youtube.com/youtubei/v1/guide?prettyPrint=false")
+        .header(header::USER_AGENT, WEB_DESKTOP_UA)
+        .header(header::COOKIE, "SOCS=CAISAiAD")
+        .timeout(Duration::from_millis(2500))
+        .json(&body)
+        .send()
+        .await
+        .ok()?;
+
+    let val: Value = resp.json().await.ok()?;
+    let vd = val
+        .pointer("/responseContext/visitorData")
+        .and_then(|x| x.as_str())?
+        .trim()
+        .to_string();
+
+    if vd.is_empty() {
+        return None;
+    }
+
+    if let Ok(mut guard) = CACHED_VISITOR_DATA.write() {
+        *guard = Some((vd.clone(), now + 1800));
+    }
+    Some(vd)
+}
 
 const WEB_DESKTOP_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -315,30 +374,33 @@ async fn resolve_stream_internal(
     for_download: bool,
 ) -> Result<ResolvedStreamPayload, String> {
     let target_height = max_height.clamp(240, 1080);
+    let visitor_data = get_or_fetch_visitor_data(http).await;
 
     // Build 2026-verified client cascade:
-    // 1. IOS 20.10.4 (unciphered direct H.264 + M4A URLs, passes official V-Pop/VEVO MVs without bot blocks)
-    // 2. ANDROID 20.10.38 (unciphered direct H.264 + M4A + Opus URLs)
-    // 3. TVHTML5_SIMPLY_EMBEDDED_PLAYER (when signed in via Google QR OAuth)
-    // 4. ANDROID_VR 1.62.27 (backup client)
+    // CRITICAL: `"params": "2AMB"` disables SABR 1MB preview cutoff so googlevideo streams 100%
+    // of the track from byte 0 to EOF without throwing HTTP 403 ("Source error") after a few seconds!
     let mut attempts: Vec<(&str, Value, &str, Option<&str>)> = Vec::new();
+
+    let mut ios_client = json!({
+        "clientName": "IOS",
+        "clientVersion": "20.10.4",
+        "deviceMake": "Apple",
+        "deviceModel": "iPhone16,2",
+        "osName": "iPhone",
+        "osVersion": "18.3.2.22D82",
+        "hl": "vi",
+        "gl": "VN"
+    });
+    if let Some(ref vd) = visitor_data {
+        ios_client["visitorData"] = Value::String(vd.clone());
+    }
 
     attempts.push((
         "IOS",
         json!({
-            "context": {
-                "client": {
-                    "clientName": "IOS",
-                    "clientVersion": "20.10.4",
-                    "deviceMake": "Apple",
-                    "deviceModel": "iPhone16,2",
-                    "osName": "iPhone",
-                    "osVersion": "18.3.2.22D82",
-                    "hl": "vi",
-                    "gl": "VN"
-                }
-            },
+            "context": { "client": ios_client },
             "videoId": video_id,
+            "params": "2AMB",
             "contentCheckOk": true,
             "racyCheckOk": true
         }),
@@ -346,21 +408,25 @@ async fn resolve_stream_internal(
         None,
     ));
 
+    let mut android_client = json!({
+        "clientName": "ANDROID",
+        "clientVersion": "20.10.38",
+        "osName": "Android",
+        "osVersion": "14",
+        "androidSdkVersion": 34,
+        "hl": "vi",
+        "gl": "VN"
+    });
+    if let Some(ref vd) = visitor_data {
+        android_client["visitorData"] = Value::String(vd.clone());
+    }
+
     attempts.push((
         "ANDROID",
         json!({
-            "context": {
-                "client": {
-                    "clientName": "ANDROID",
-                    "clientVersion": "20.10.38",
-                    "osName": "Android",
-                    "osVersion": "14",
-                    "androidSdkVersion": 34,
-                    "hl": "vi",
-                    "gl": "VN"
-                }
-            },
+            "context": { "client": android_client },
             "videoId": video_id,
+            "params": "2AMB",
             "contentCheckOk": true,
             "racyCheckOk": true
         }),
@@ -424,6 +490,9 @@ async fn resolve_stream_internal(
             .header(header::USER_AGENT, ua)
             .json(&payload);
 
+        if let Some(ref vd) = visitor_data {
+            req = req.header("X-Goog-Visitor-Id", vd.as_str());
+        }
         if let Some(tok) = auth_tok {
             req = req.header(header::AUTHORIZATION, format!("Bearer {tok}"));
         }
