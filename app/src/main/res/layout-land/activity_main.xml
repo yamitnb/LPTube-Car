@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Universal Landscape Car Head Unit Layout: matches 100% of landscape car screens (800x480, 1024x600, 1280x720, 1920x720 at ANY DPI including 240/320dpi where widthDp is 533dp-682dp!) -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/car_bg">
+
+<LinearLayout
     android:id="@+id/rootAmbientContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -982,3 +987,6 @@
 
     </LinearLayout>
 </LinearLayout>
+
+    <include layout="@layout/include_fullscreen_video_overlay" />
+</FrameLayout>

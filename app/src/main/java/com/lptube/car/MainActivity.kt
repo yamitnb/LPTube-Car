@@ -15,8 +15,13 @@ import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -31,6 +36,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -59,6 +65,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -88,6 +95,10 @@ class MainActivity : AppCompatActivity() {
     private var openedPlaylistTitle: String? = null
     private var authStatus: GoogleAuthStatus? = null
     private var isVideoFullscreen = false
+    private var videoZoomModeIndex = 0 // 0 = FIT (Vừa khung), 1 = ZOOM (Tràn viền), 2 = FILL (Đầy 100%)
+    private var pinchZoomScale = 1.0f
+    private var fsAutoHideJob: Job? = null
+    private var fsZoomBadgeJob: Job? = null
     private var lastLoadedStageTrackId: String? = null
     private var permissionRequestedOnce = false
 
@@ -134,6 +145,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtEmptyMessage: TextView
     private lateinit var btnEmptyAction: TextView
 
+    // Fullscreen Video Theater & Pinch-to-Zoom Views
+    private lateinit var fullscreenVideoOverlay: View
+    private lateinit var fullscreenPlayerView: PlayerView
+    private lateinit var fsProgressBuffering: ProgressBar
+    private lateinit var txtFsZoomBadge: TextView
+    private lateinit var fsControlsOverlay: View
+    private lateinit var txtFsTitle: TextView
+    private lateinit var btnFsQuality: TextView
+    private lateinit var btnFsZoomMode: TextView
+    private lateinit var fsWaveformSeekView: WaveformSeekView
+    private lateinit var txtFsElapsed: TextView
+    private lateinit var txtFsTotal: TextView
+    private lateinit var btnFsPlayPause: ImageButton
+
     // Hot-plug Car USB Stick Broadcast Receiver
     private val usbMountReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -172,8 +197,14 @@ class MainActivity : AppCompatActivity() {
     @OptIn(UnstableApi::class)
     override fun onStart() {
         super.onStart()
-        // Attach PlayerView in onStart (NOT onResume) so 50/50 Map Split-Screen keeps rendering video seamlessly!
-        playerView.player = PlaybackCoordinator.exoPlayer
+        // Attach active PlayerView in onStart (NOT onResume) so 50/50 Map Split-Screen keeps rendering video seamlessly!
+        if (isVideoFullscreen) {
+            playerView.player = null
+            fullscreenPlayerView.player = PlaybackCoordinator.exoPlayer
+        } else {
+            fullscreenPlayerView.player = null
+            playerView.player = PlaybackCoordinator.exoPlayer
+        }
 
         val usbFilter = IntentFilter().apply {
             addAction(Intent.ACTION_MEDIA_MOUNTED)
@@ -196,6 +227,7 @@ class MainActivity : AppCompatActivity() {
         runCatching { unregisterReceiver(usbMountReceiver) }
         // Only detach video surface when completely stopped; background audio continues via CarPlaybackService
         playerView.player = null
+        fullscreenPlayerView.player = null
         super.onStop()
     }
 
@@ -257,6 +289,20 @@ class MainActivity : AppCompatActivity() {
         txtEmptyMessage = findViewById(R.id.txtEmptyMessage)
         btnEmptyAction = findViewById(R.id.btnEmptyAction)
 
+        fullscreenVideoOverlay = findViewById(R.id.fullscreenVideoOverlay)
+        fullscreenPlayerView = findViewById(R.id.fullscreenPlayerView)
+        fullscreenPlayerView.useController = false
+        fsProgressBuffering = findViewById(R.id.fsProgressBuffering)
+        txtFsZoomBadge = findViewById(R.id.txtFsZoomBadge)
+        fsControlsOverlay = findViewById(R.id.fsControlsOverlay)
+        txtFsTitle = findViewById(R.id.txtFsTitle)
+        btnFsQuality = findViewById(R.id.btnFsQuality)
+        btnFsZoomMode = findViewById(R.id.btnFsZoomMode)
+        fsWaveformSeekView = findViewById(R.id.fsWaveformSeekView)
+        txtFsElapsed = findViewById(R.id.txtFsElapsed)
+        txtFsTotal = findViewById(R.id.txtFsTotal)
+        btnFsPlayPause = findViewById(R.id.btnFsPlayPause)
+
         adapter = MediaListAdapter(
             onTrackClicked = { clicked -> onMediaItemTapped(clicked) },
             onDownloadClicked = { track -> promptOfflineDownload(track) }
@@ -293,6 +339,14 @@ class MainActivity : AppCompatActivity() {
         btnModeAudio.setOnClickListener { PlaybackCoordinator.setAudioOnly(true) }
         btnModeVideo.setOnClickListener { PlaybackCoordinator.setAudioOnly(false) }
         findViewById<View>(R.id.btnFullscreen).setOnClickListener { toggleVideoFullscreen() }
+        // 1-tap directly on small video preview opens True 100% Fullscreen Video immediately!
+        playerView.setOnClickListener {
+            val st = PlaybackCoordinator.state.value
+            if (!st.audioOnly && st.currentTrack?.isVideoCapable == true && !isVideoFullscreen) {
+                toggleVideoFullscreen()
+            }
+        }
+        setupFullscreenVideoInteractions()
 
         btnQualityCycle.setOnClickListener { PlaybackCoordinator.cycleResolution() }
         btnDownloadCurrent.setOnClickListener {
@@ -368,6 +422,7 @@ class MainActivity : AppCompatActivity() {
         val palette = stateStore.themePalette
         txtAppBrand.setTextColor(palette.accentColor)
         waveformSeekView.setAccentColor(palette.accentColor)
+        fsWaveformSeekView.setAccentColor(palette.accentColor)
         vinylStageView.setAccentColor(palette.accentColor)
         adapter.setAccentColor(palette.accentColor)
         rootAmbient.post {
@@ -637,12 +692,24 @@ class MainActivity : AppCompatActivity() {
 
     @OptIn(UnstableApi::class)
     private fun renderPlaybackUi(st: PlaybackUiState) {
-        if (playerView.player == null && PlaybackCoordinator.exoPlayer != null) {
-            playerView.player = PlaybackCoordinator.exoPlayer
+        val activePlayer = PlaybackCoordinator.exoPlayer
+        if (activePlayer != null) {
+            if (isVideoFullscreen) {
+                if (fullscreenPlayerView.player !== activePlayer) {
+                    playerView.player = null
+                    fullscreenPlayerView.player = activePlayer
+                }
+            } else {
+                if (playerView.player !== activePlayer) {
+                    fullscreenPlayerView.player = null
+                    playerView.player = activePlayer
+                }
+            }
         }
 
         txtDuckAlert.visibility = if (st.isDuckedByNav) View.VISIBLE else View.GONE
         progressBuffering.visibility = if (st.isBuffering) View.VISIBLE else View.GONE
+        fsProgressBuffering.visibility = if (isVideoFullscreen && st.isBuffering) View.VISIBLE else View.GONE
 
         // Mode Toggle Pills
         btnModeAudio.setBackgroundResource(
@@ -652,9 +719,13 @@ class MainActivity : AppCompatActivity() {
             if (!st.audioOnly) R.drawable.bg_sport_red_button else R.drawable.bg_tactile_button
         )
 
-        btnPlayPause.setImageResource(if (st.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+        val playIconRes = if (st.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+        btnPlayPause.setImageResource(playIconRes)
+        btnFsPlayPause.setImageResource(playIconRes)
         txtCodecHud.text = st.qualityLabel
-        btnQualityCycle.text = if (st.audioOnly) "Audio Pure" else "${st.maxVideoHeight}p"
+        val qualityLabel = if (st.audioOnly) "Audio Pure" else "${st.maxVideoHeight}p"
+        btnQualityCycle.text = qualityLabel
+        btnFsQuality.text = qualityLabel
 
         val track = st.currentTrack
         adapter.setActiveTrack(track?.id)
@@ -665,10 +736,11 @@ class MainActivity : AppCompatActivity() {
         if (track != null) {
             txtStageBadge.text = track.badgeLabel
             txtNowTitle.text = track.title
+            txtFsTitle.text = track.title
             txtNowSubtitle.text = st.errorMessage ?: track.subtitle
 
             val showVideoSurface = !st.audioOnly && track.isVideoCapable
-            playerView.visibility = if (showVideoSurface) View.VISIBLE else View.GONE
+            playerView.visibility = if (showVideoSurface && !isVideoFullscreen) View.VISIBLE else View.GONE
             audioCockpitGroup.visibility = if (showVideoSurface) View.GONE else View.VISIBLE
             vinylStageView.setSpinning(st.isPlaying && !showVideoSurface)
 
@@ -693,7 +765,9 @@ class MainActivity : AppCompatActivity() {
             vinylStageView.setSpinning(false)
         }
 
-        txtTimeElapsed.text = StorageScanner.formatDurationMs(st.positionMs)
+        val elapsedText = StorageScanner.formatDurationMs(st.positionMs)
+        txtTimeElapsed.text = elapsedText
+        txtFsElapsed.text = elapsedText
         val totalText = when {
             track?.isLive == true -> "LIVE"
             st.durationMs > 0L -> StorageScanner.formatDurationMs(st.durationMs)
@@ -701,6 +775,7 @@ class MainActivity : AppCompatActivity() {
             else -> "00:00"
         }
         txtTimeTotal.text = totalText
+        txtFsTotal.text = totalText
 
         val frac = if (st.durationMs > 0L) {
             (st.positionMs.toFloat() / st.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -708,16 +783,214 @@ class MainActivity : AppCompatActivity() {
             0f
         }
         waveformSeekView.setProgressFraction(frac)
+        fsWaveformSeekView.setProgressFraction(frac)
     }
 
+    @OptIn(UnstableApi::class)
+    private fun setupFullscreenVideoInteractions() {
+        findViewById<View>(R.id.btnFsExit).setOnClickListener {
+            if (isVideoFullscreen) toggleVideoFullscreen()
+        }
+        btnFsQuality.setOnClickListener {
+            PlaybackCoordinator.cycleResolution()
+            scheduleFsControlsAutoHide()
+        }
+        btnFsZoomMode.setOnClickListener {
+            cycleFullscreenZoomMode()
+            scheduleFsControlsAutoHide()
+        }
+        fsWaveformSeekView.onSeekFractionListener = { frac ->
+            PlaybackCoordinator.seekToFraction(frac)
+            scheduleFsControlsAutoHide()
+        }
+        findViewById<View>(R.id.btnFsRewind10).setOnClickListener {
+            PlaybackCoordinator.nudgeSeconds(-10)
+            scheduleFsControlsAutoHide()
+        }
+        findViewById<View>(R.id.btnFsPrev).setOnClickListener {
+            PlaybackCoordinator.skipPrevious()
+            scheduleFsControlsAutoHide()
+        }
+        btnFsPlayPause.setOnClickListener {
+            PlaybackCoordinator.togglePlayPause()
+            scheduleFsControlsAutoHide()
+        }
+        findViewById<View>(R.id.btnFsNext).setOnClickListener {
+            PlaybackCoordinator.skipNext()
+            scheduleFsControlsAutoHide()
+        }
+        findViewById<View>(R.id.btnFsForward10).setOnClickListener {
+            PlaybackCoordinator.nudgeSeconds(10)
+            scheduleFsControlsAutoHide()
+        }
+
+        // 2-Finger Pinch-to-Zoom (1.0x -> 2.5x) + Double-Tap Aspect Zoom + Single-Tap HUD Toggle
+        val scaleDetector = ScaleGestureDetector(
+            this,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    val nextScale = (pinchZoomScale * detector.scaleFactor).coerceIn(1.0f, 2.5f)
+                    pinchZoomScale = nextScale
+                    applyVideoZoomTransform(showBadge = true)
+                    return true
+                }
+            }
+        )
+
+        val tapDetector = GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent): Boolean = true
+
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    val showNow = fsControlsOverlay.visibility != View.VISIBLE
+                    fsControlsOverlay.visibility = if (showNow) View.VISIBLE else View.GONE
+                    if (showNow) {
+                        scheduleFsControlsAutoHide()
+                    } else {
+                        fsAutoHideJob?.cancel()
+                    }
+                    return true
+                }
+
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (pinchZoomScale > 1.05f || videoZoomModeIndex != 0) {
+                        pinchZoomScale = 1.0f
+                        videoZoomModeIndex = 0
+                    } else {
+                        pinchZoomScale = 1.0f
+                        videoZoomModeIndex = 1 // Instant Tràn viền (Crop to fill car screen)
+                    }
+                    applyVideoZoomTransform(showBadge = true)
+                    return true
+                }
+            }
+        )
+
+        fullscreenPlayerView.setOnTouchListener { _, event ->
+            scaleDetector.onTouchEvent(event)
+            if (!scaleDetector.isInProgress) {
+                tapDetector.onTouchEvent(event)
+            }
+            true
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun cycleFullscreenZoomMode() {
+        pinchZoomScale = 1.0f
+        videoZoomModeIndex = (videoZoomModeIndex + 1) % 3
+        applyVideoZoomTransform(showBadge = true)
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun applyVideoZoomTransform(showBadge: Boolean) {
+        val (resizeMode, modeLabel, buttonLabel) = when {
+            pinchZoomScale > 1.05f -> Triple(
+                AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                String.format(Locale.US, "Zoom %.1fx · Phóng to", pinchZoomScale),
+                String.format(Locale.US, "Zoom %.1fx", pinchZoomScale)
+            )
+            videoZoomModeIndex == 1 -> Triple(
+                AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                "Phóng tràn viền (Không viền đen)",
+                "Tràn viền"
+            )
+            videoZoomModeIndex == 2 -> Triple(
+                AspectRatioFrameLayout.RESIZE_MODE_FILL,
+                "Kéo đầy 100% màn hình",
+                "Đầy 100%"
+            )
+            else -> Triple(
+                AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                "Vừa khung gốc (1.0x)",
+                "Vừa khung"
+            )
+        }
+
+        fullscreenPlayerView.resizeMode = resizeMode
+        fullscreenPlayerView.videoSurfaceView?.apply {
+            scaleX = pinchZoomScale
+            scaleY = pinchZoomScale
+        }
+        btnFsZoomMode.text = buttonLabel
+
+        if (showBadge) {
+            txtFsZoomBadge.text = modeLabel
+            txtFsZoomBadge.visibility = View.VISIBLE
+            fsZoomBadgeJob?.cancel()
+            fsZoomBadgeJob = uiScope.launch {
+                delay(1500L)
+                txtFsZoomBadge.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun scheduleFsControlsAutoHide() {
+        fsAutoHideJob?.cancel()
+        if (!isVideoFullscreen) return
+        fsAutoHideJob = uiScope.launch {
+            delay(3600L)
+            if (isVideoFullscreen && PlaybackCoordinator.state.value.isPlaying) {
+                fsControlsOverlay.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun setImmersiveSystemBars(immersive: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val controller = window.insetsController ?: return
+                if (immersive) {
+                    controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    controller.systemBarsBehavior =
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                } else {
+                    controller.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (immersive) {
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            } else {
+                View.SYSTEM_UI_FLAG_VISIBLE
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
     private fun toggleVideoFullscreen() {
         isVideoFullscreen = !isVideoFullscreen
-        val vis = if (isVideoFullscreen) View.GONE else View.VISIBLE
-        topHudBar.visibility = vis
-        dockPanel.visibility = vis
-        browserPanel.visibility = vis
-        if (isVideoFullscreen && stateStore.audioOnlyMode) {
-            PlaybackCoordinator.setAudioOnly(false)
+        val activePlayer = PlaybackCoordinator.exoPlayer
+
+        if (isVideoFullscreen) {
+            if (stateStore.audioOnlyMode) {
+                PlaybackCoordinator.setAudioOnly(false)
+            }
+            // Instant zero-rebuffering surface handoff to full-bleed theater PlayerView
+            playerView.player = null
+            playerView.visibility = View.GONE
+            fullscreenVideoOverlay.visibility = View.VISIBLE
+            fullscreenPlayerView.player = activePlayer
+            fsControlsOverlay.visibility = View.VISIBLE
+            applyVideoZoomTransform(showBadge = false)
+            setImmersiveSystemBars(true)
+            scheduleFsControlsAutoHide()
+        } else {
+            fsAutoHideJob?.cancel()
+            fsZoomBadgeJob?.cancel()
+            txtFsZoomBadge.visibility = View.GONE
+            fullscreenPlayerView.player = null
+            fullscreenVideoOverlay.visibility = View.GONE
+            playerView.player = activePlayer
+            setImmersiveSystemBars(false)
+            renderPlaybackUi(PlaybackCoordinator.state.value)
         }
     }
 

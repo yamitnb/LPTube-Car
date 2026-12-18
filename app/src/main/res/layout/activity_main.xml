@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Portrait / 50-50 Split-Screen Layout: Song Selection List (`browserPanel`) is placed ON TOP with layout_weight="1" so it NEVER gets clipped, with a compact Player Dock at the bottom! -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/car_bg">
+
+<LinearLayout
     android:id="@+id/rootAmbientContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -748,3 +753,6 @@
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>
+
+    <include layout="@layout/include_fullscreen_video_overlay" />
+</FrameLayout>
