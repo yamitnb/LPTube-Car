@@ -3,6 +3,7 @@ package com.lptube.car.rust
 import com.lptube.car.data.MediaTrack
 import com.lptube.car.data.SourceType
 import com.lptube.car.data.StorageOrigin
+import com.lptube.car.player.CarNetworkHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -25,19 +26,19 @@ object KotlinYouTubeFallback {
 
     private const val WEB_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    private const val ANDROID_VR_UA =
-        "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
     private const val IOS_UA =
-        "com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X;)"
+        "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
     private const val ANDROID_UA =
-        "com.google.android.youtube/19.44.38 (Linux; U; Android 11) gzip"
+        "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
+    private const val ANDROID_VR_UA =
+        "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
 
     private data class FmtCandidate(
         val url: String,
         val mimeBase: String,
         val codecs: String,
         val bitrate: Long,
-        val height: Int,
+        val shortEdge: Int,
         val hasVideo: Boolean,
         val hasAudio: Boolean
     )
@@ -88,28 +89,14 @@ object KotlinYouTubeFallback {
             val clampedH = maxHeight.coerceIn(240, 1080)
             val clients = listOf(
                 Triple(
-                    ANDROID_VR_UA,
-                    JSONObject()
-                        .put("clientName", "ANDROID_VR")
-                        .put("clientVersion", "1.60.19")
-                        .put("deviceMake", "Oculus")
-                        .put("deviceModel", "Quest 3")
-                        .put("osName", "Android")
-                        .put("osVersion", "12L")
-                        .put("androidSdkVersion", 32)
-                        .put("hl", "vi")
-                        .put("gl", "VN"),
-                    "ANDROID_VR"
-                ),
-                Triple(
                     IOS_UA,
                     JSONObject()
                         .put("clientName", "IOS")
-                        .put("clientVersion", "20.03.02")
+                        .put("clientVersion", "20.10.4")
                         .put("deviceMake", "Apple")
                         .put("deviceModel", "iPhone16,2")
                         .put("osName", "iPhone")
-                        .put("osVersion", "18.2.1.22C161")
+                        .put("osVersion", "18.3.2.22D82")
                         .put("hl", "vi")
                         .put("gl", "VN"),
                     "IOS"
@@ -118,13 +105,27 @@ object KotlinYouTubeFallback {
                     ANDROID_UA,
                     JSONObject()
                         .put("clientName", "ANDROID")
-                        .put("clientVersion", "19.44.38")
+                        .put("clientVersion", "20.10.38")
                         .put("osName", "Android")
-                        .put("osVersion", "11")
-                        .put("androidSdkVersion", 30)
+                        .put("osVersion", "14")
+                        .put("androidSdkVersion", 34)
                         .put("hl", "vi")
                         .put("gl", "VN"),
                     "ANDROID"
+                ),
+                Triple(
+                    ANDROID_VR_UA,
+                    JSONObject()
+                        .put("clientName", "ANDROID_VR")
+                        .put("clientVersion", "1.62.27")
+                        .put("deviceMake", "Oculus")
+                        .put("deviceModel", "Quest 3")
+                        .put("osName", "Android")
+                        .put("osVersion", "12L")
+                        .put("androidSdkVersion", 32)
+                        .put("hl", "vi")
+                        .put("gl", "VN"),
+                    "ANDROID_VR"
                 )
             )
 
@@ -162,6 +163,7 @@ object KotlinYouTubeFallback {
     suspend fun fetchBytes(urlStr: String): ByteArray? = withContext(Dispatchers.IO) {
         runCatching {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                CarNetworkHelper.upgradeHttpsConnectionForAndroid6(this)
                 connectTimeout = 8_000
                 readTimeout = 12_000
                 instanceFollowRedirects = true
@@ -206,6 +208,7 @@ object KotlinYouTubeFallback {
                     }
 
                     val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                        CarNetworkHelper.upgradeHttpsConnectionForAndroid6(this)
                         connectTimeout = 10_000
                         readTimeout = 15_000
                         instanceFollowRedirects = true
@@ -263,6 +266,7 @@ object KotlinYouTubeFallback {
         extraHeaders: Map<String, String> = emptyMap()
     ): String {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            CarNetworkHelper.upgradeHttpsConnectionForAndroid6(this)
             requestMethod = "POST"
             connectTimeout = 10_000
             readTimeout = 18_000
@@ -332,11 +336,18 @@ object KotlinYouTubeFallback {
             )
         }
 
+        val isH264Mp4: (FmtCandidate) -> Boolean = { f ->
+            !f.codecs.contains("av01") &&
+                !f.codecs.contains("vp9") &&
+                !f.codecs.contains("vp09") &&
+                (f.codecs.contains("avc1") || (f.codecs.isEmpty() && f.mimeBase == "video/mp4"))
+        }
+
         val bestMuxed = list
-            .filter { it.hasVideo && it.hasAudio && it.height <= maxHeight }
+            .filter { it.hasVideo && it.hasAudio && it.shortEdge <= maxHeight && !it.codecs.contains("av01") }
             .maxByOrNull { f ->
-                val h264Bonus = if (f.codecs.contains("avc1") || f.mimeBase == "video/mp4") 1000 else 0
-                h264Bonus + f.height
+                val h264Bonus = if (f.codecs.contains("avc1")) 1000 else 0
+                h264Bonus + f.shortEdge
             }
 
         val bestMp4Audio = list
@@ -344,30 +355,47 @@ object KotlinYouTubeFallback {
             .maxByOrNull { it.bitrate.coerceAtMost(192_000L) }
 
         val bestAdaptiveVideo = list
-            .filter {
-                it.hasVideo && !it.hasAudio && it.height <= maxHeight &&
-                    (it.codecs.contains("avc1") || it.mimeBase == "video/mp4")
-            }
-            .maxByOrNull { it.height }
+            .filter { it.hasVideo && !it.hasAudio && it.shortEdge <= maxHeight && isH264Mp4(it) }
+            .maxWithOrNull(compareBy<FmtCandidate> { it.shortEdge }.thenBy { it.bitrate })
+            ?: list
+                .filter { it.hasVideo && !it.hasAudio && isH264Mp4(it) }
+                .minByOrNull { it.shortEdge }
 
-        val pairedAudio = if (forDownload) bestMp4Audio else bestAudio
-        if (bestAdaptiveVideo != null && pairedAudio != null && maxHeight >= 480) {
-            val muxedH = bestMuxed?.height ?: 0
-            if (bestAdaptiveVideo.height > muxedH) {
+        val pairedAudio = if (forDownload) bestMp4Audio else (bestMp4Audio ?: bestAudio)
+
+        if (bestMuxed != null) {
+            val adaptiveH = bestAdaptiveVideo?.shortEdge ?: 0
+            if (bestMuxed.shortEdge + 40 >= adaptiveH) {
                 return ResolvedYtStream(
                     videoId = videoId,
                     title = title,
                     author = author,
                     durationSec = durSec,
-                    primaryUrl = bestAdaptiveVideo.url,
-                    secondaryAudioUrl = pairedAudio.url,
-                    mimeType = bestAdaptiveVideo.mimeBase,
+                    primaryUrl = bestMuxed.url,
+                    secondaryAudioUrl = null,
+                    mimeType = bestMuxed.mimeBase,
                     userAgent = ua,
-                    qualityLabel = "${bestAdaptiveVideo.height}p H.264",
+                    qualityLabel = "${bestMuxed.shortEdge.coerceAtLeast(240)}p MP4",
                     isHls = false,
-                    isAudioOnly = false
+                    isAudioOnly = audioOnly
                 )
             }
+        }
+
+        if (bestAdaptiveVideo != null && pairedAudio != null) {
+            return ResolvedYtStream(
+                videoId = videoId,
+                title = title,
+                author = author,
+                durationSec = durSec,
+                primaryUrl = bestAdaptiveVideo.url,
+                secondaryAudioUrl = pairedAudio.url,
+                mimeType = bestAdaptiveVideo.mimeBase,
+                userAgent = ua,
+                qualityLabel = "${bestAdaptiveVideo.shortEdge.coerceAtLeast(240)}p H.264",
+                isHls = false,
+                isAudioOnly = false
+            )
         }
 
         if (bestMuxed != null) {
@@ -380,7 +408,7 @@ object KotlinYouTubeFallback {
                 secondaryAudioUrl = null,
                 mimeType = bestMuxed.mimeBase,
                 userAgent = ua,
-                qualityLabel = "${bestMuxed.height.coerceAtLeast(360)}p MP4",
+                qualityLabel = "${bestMuxed.shortEdge.coerceAtLeast(240)}p MP4",
                 isHls = false,
                 isAudioOnly = audioOnly
             )
@@ -415,10 +443,12 @@ object KotlinYouTubeFallback {
             val mimeBase = mimeRaw.substringBefore(';').trim()
             val codecs = mimeRaw.substringAfter("codecs=\"", "").substringBefore('"')
             val bitrate = f.optLong("averageBitrate", f.optLong("bitrate", 128_000L))
+            val width = f.optInt("width", 0)
             val height = f.optInt("height", 0)
+            val shortEdge = if (width > 0 && height > 0) minOf(width, height) else height
             val hasVideo = mimeBase.startsWith("video/") || height > 0
             val hasAudio = mimeBase.startsWith("audio/") || isMuxed || f.has("audioQuality")
-            out.add(FmtCandidate(url, mimeBase, codecs, bitrate, height, hasVideo, hasAudio))
+            out.add(FmtCandidate(url, mimeBase, codecs, bitrate, shortEdge, hasVideo, hasAudio))
         }
     }
 

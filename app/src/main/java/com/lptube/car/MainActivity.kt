@@ -41,6 +41,7 @@ import com.lptube.car.data.ResumeStateStore
 import com.lptube.car.data.SourceType
 import com.lptube.car.data.StorageOrigin
 import com.lptube.car.data.StorageScanner
+import com.lptube.car.player.CarNetworkHelper
 import com.lptube.car.player.PlaybackCoordinator
 import com.lptube.car.player.PlaybackUiState
 import com.lptube.car.rust.GoogleAuthStatus
@@ -145,6 +146,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        CarNetworkHelper.ensureInternetNetworkBound(this)
         RustBridge.ensureInitialized(this)
         stateStore = ResumeStateStore(this)
         PlaybackCoordinator.ensureServiceStarted(this)
@@ -553,6 +555,7 @@ class MainActivity : AppCompatActivity() {
         btnEmptyAction.visibility = View.GONE
 
         feedLoadJob = uiScope.launch {
+            CarNetworkHelper.ensureInternetNetworkBound(this@MainActivity)
             val res = RustBridge.fetchYouTubeFeed(feedKey)
             res.onFailure { err ->
                 txtEmptyMessage.text = err.message ?: "Không thể kết nối YouTube"
@@ -591,6 +594,7 @@ class MainActivity : AppCompatActivity() {
         btnEmptyAction.visibility = View.GONE
 
         feedLoadJob = uiScope.launch {
+            CarNetworkHelper.ensureInternetNetworkBound(this@MainActivity)
             RustBridge.searchYouTube(q)
                 .onFailure { err ->
                     txtEmptyMessage.text = err.message ?: "Lỗi tìm kiếm YouTube"
@@ -617,6 +621,7 @@ class MainActivity : AppCompatActivity() {
             loadYouTubeSection(currentTab, customFeedKind = "playlist:${item.uriOrVideoId}")
             return
         }
+        Toast.makeText(this, "Đang phát: ${item.title}", Toast.LENGTH_SHORT).show()
         val playableQueue = adapter.currentItems().filter { it.sourceType != SourceType.YOUTUBE_PLAYLIST }
         PlaybackCoordinator.startAndPlay(this, item, playableQueue)
     }
@@ -641,10 +646,10 @@ class MainActivity : AppCompatActivity() {
 
         // Mode Toggle Pills
         btnModeAudio.setBackgroundResource(
-            if (st.audioOnly) R.drawable.bg_sport_red_button else android.R.color.transparent
+            if (st.audioOnly) R.drawable.bg_sport_red_button else R.drawable.bg_tactile_button
         )
         btnModeVideo.setBackgroundResource(
-            if (!st.audioOnly) R.drawable.bg_sport_red_button else android.R.color.transparent
+            if (!st.audioOnly) R.drawable.bg_sport_red_button else R.drawable.bg_tactile_button
         )
 
         btnPlayPause.setImageResource(if (st.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
@@ -847,18 +852,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun openSystemStoragePermissionSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val allFilesIntent = Intent(
+            val perAppAllFiles = Intent(
                 Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                 Uri.parse("package:$packageName")
             )
-            if (runCatching { startActivity(allFilesIntent) }.isSuccess) return
+            if (runCatching { startActivity(perAppAllFiles) }.isSuccess) return
+
+            val generalAllFiles = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+            if (runCatching { startActivity(generalAllFiles) }.isSuccess) return
         }
         val appDetails = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:$packageName")
         )
         runCatching { startActivity(appDetails) }
-            .onFailure { launchFolderTreePicker() }
+            .onFailure { openInAppFolderBrowser() }
     }
 
     private fun launchFolderTreePicker() {

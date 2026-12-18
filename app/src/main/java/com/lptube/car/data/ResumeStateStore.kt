@@ -42,11 +42,11 @@ class ResumeStateStore(context: Context) {
     private val prefs = context.getSharedPreferences("lptube_car_state", Context.MODE_PRIVATE)
 
     var audioOnlyMode: Boolean
-        get() = prefs.getBoolean("audio_only", false)
+        get() = prefs.getBoolean("audio_only", true)
         set(value) = prefs.edit().putBoolean("audio_only", value).apply()
 
     var maxVideoHeight: Int
-        get() = prefs.getInt("max_video_height", 720)
+        get() = prefs.getInt("max_video_height", 360)
         set(value) = prefs.edit().putInt("max_video_height", value).apply()
 
     var autoResumeOnBoot: Boolean

@@ -83,9 +83,15 @@ object RustBridge {
         synchronized(this) {
             if (initialized) return true
             return try {
-                jniInit(context.filesDir.absolutePath)
-                initialized = true
-                true
+                val raw = jniInit(context.filesDir.absolutePath)
+                val root = JSONObject(raw)
+                if (root.optBoolean("ok", false)) {
+                    initialized = true
+                    true
+                } else {
+                    loadErrorMessage = root.optString("error", "Không thể khởi tạo Rust Core")
+                    false
+                }
             } catch (t: Throwable) {
                 loadErrorMessage = t.message
                 false

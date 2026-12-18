@@ -16,15 +16,23 @@ import java.util.Locale
 
 object StorageScanner {
 
-    private val AUDIO_EXTS = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "amr")
-    private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "3gp", "mov", "avi")
+    private val AUDIO_EXTS = setOf(
+        "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "amr", "mp2", "mpga", "aiff"
+    )
+    private val VIDEO_EXTS = setOf(
+        "mp4", "mkv", "webm", "3gp", "mov", "avi", "m4v", "ts", "flv", "mpg", "mpeg"
+    )
 
     private val KNOWN_STORAGE_ROOTS = listOf(
         "/storage/emulated/0",
+        "/storage/emulated/legacy",
+        "/mnt/shell/emulated/0",
         "/sdcard",
         "/mnt/sdcard",
         "/storage/sdcard0",
         "/storage/sdcard1",
+        "/mnt/sdcard2",
+        "/mnt/ext_sdcard",
         "/storage/extsd",
         "/storage/udisk",
         "/storage/udisk0",
@@ -34,9 +42,15 @@ object StorageScanner {
         "/storage/usb0",
         "/storage/usb1",
         "/storage/usb2",
+        "/storage/USB0",
+        "/storage/USB1",
+        "/storage/USB2",
+        "/storage/usb_storage",
         "/storage/usbotg",
         "/storage/usbdisk",
         "/mnt/usb_storage",
+        "/mnt/usb_storage/USB_DISK0",
+        "/mnt/usb_storage/USB_DISK1",
         "/mnt/udisk"
     )
 
@@ -277,8 +291,20 @@ object StorageScanner {
                     val contentUri = ContentUris.withAppendedId(collection, id).toString()
 
                     val rawPath = if (dataCol >= 0) c.getString(dataCol) ?: "" else ""
-                    val canonPath = if (rawPath.isNotBlank()) {
-                        runCatching { File(rawPath).canonicalPath }.getOrDefault(rawPath)
+                    val rawFile = if (rawPath.isNotBlank()) File(rawPath) else null
+                    // Skip stale/deleted ghost rows left behind by broken Car Head Unit MediaScanners
+                    if (rawFile != null && rawFile.parentFile?.canRead() == true && !rawFile.exists()) {
+                        continue
+                    }
+                    val directFileReadable = rawFile != null && rawFile.exists() && rawFile.isFile && rawFile.canRead()
+                    val playableUri = if (directFileReadable && rawFile != null) {
+                        Uri.fromFile(rawFile).toString()
+                    } else {
+                        contentUri
+                    }
+
+                    val canonPath = if (rawFile != null) {
+                        runCatching { rawFile.canonicalPath }.getOrDefault(rawPath)
                     } else {
                         ""
                     }
@@ -332,7 +358,7 @@ object StorageScanner {
                             subtitle = subParts.joinToString(" · "),
                             durationText = durLabel,
                             durationSec = (durMs / 1000L).coerceAtLeast(0L),
-                            uriOrVideoId = contentUri,
+                            uriOrVideoId = playableUri,
                             sourceType = if (actualIsVideo) SourceType.LOCAL_VIDEO else SourceType.LOCAL_AUDIO,
                             storageOrigin = origin,
                             folderPath = folder

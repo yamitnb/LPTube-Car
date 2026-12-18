@@ -52,8 +52,8 @@ data class PlaybackUiState(
     val currentIndex: Int = 0,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
-    val audioOnly: Boolean = false,
-    val maxVideoHeight: Int = 720,
+    val audioOnly: Boolean = true,
+    val maxVideoHeight: Int = 360,
     val qualityLabel: String = "Sẵn sàng",
     val isDuckedByNav: Boolean = false,
     val positionMs: Long = 0L,
@@ -77,21 +77,36 @@ object PlaybackCoordinator {
     }
 
     fun startAndPlay(context: Context, track: MediaTrack, queueContext: List<MediaTrack>) {
+        CarNetworkHelper.ensureInternetNetworkBound(context)
+        val idx = queueContext.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val finalQueue = if (queueContext.isEmpty()) listOf(track) else queueContext
+        updateState {
+            it.copy(
+                currentTrack = track,
+                queue = finalQueue,
+                currentIndex = idx,
+                isBuffering = true,
+                errorMessage = null,
+                qualityLabel = "Đang mở..."
+            )
+        }
+
         val svc = serviceInstance
         if (svc != null) {
-            svc.playTrackFromQueue(track, queueContext)
+            svc.playTrackFromQueue(track, finalQueue)
         } else {
-            // Stage desired queue immediately & launch Foreground MediaSessionService
-            val idx = queueContext.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-            val finalQueue = if (queueContext.isEmpty()) listOf(track) else queueContext
             ResumeStateStore(context).savePlaybackSnapshot(finalQueue, idx, 0L)
             val intent = Intent(context, CarPlaybackService::class.java).apply {
                 action = CarPlaybackService.ACTION_PLAY_SAVED_IMMEDIATELY
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
+            try {
+                // Foreground Activity is allowed to call startService directly on API 23-35 without
+                // triggering Android 8-14's 5-second ForegroundServiceDidNotStartInTimeException on slow 4G!
                 context.startService(intent)
+            } catch (_: Throwable) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    runCatching { context.startForegroundService(intent) }
+                }
             }
         }
     }
@@ -137,6 +152,7 @@ class CarPlaybackService : MediaSessionService() {
 
     private var queue: MutableList<MediaTrack> = ArrayList()
     private var currentIndex: Int = 0
+    private var autoRecoveredVideoToAudio: Boolean = false
     @Volatile
     private var activeUserAgent: String = "Mozilla/5.0"
 
@@ -317,6 +333,27 @@ class CarPlaybackService : MediaSessionService() {
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
+                        val activeTrack = queue.getOrNull(currentIndex)
+                        // If a Car Head Unit's hardware video decoder or dual-stream sync fails in Video mode,
+                        // automatically fall back to single-stream M4A Audio-Only so music keeps playing!
+                        if (activeTrack?.sourceType == SourceType.YOUTUBE_VIDEO &&
+                            !stateStore.audioOnlyMode &&
+                            !autoRecoveredVideoToAudio
+                        ) {
+                            autoRecoveredVideoToAudio = true
+                            stateStore.audioOnlyMode = true
+                            applyVideoTrackDisableState(this@apply, true)
+                            PlaybackCoordinator.updateState {
+                                it.copy(
+                                    audioOnly = true,
+                                    qualityLabel = "Tự chuyển Chỉ Nhạc..."
+                                )
+                            }
+                            val pos = currentPosition.coerceAtLeast(0L)
+                            loadCurrentTrack(startPositionMs = pos, autoPlay = true, isAutoRecovery = true)
+                            return
+                        }
+
                         PlaybackCoordinator.updateState {
                             it.copy(
                                 isBuffering = false,
@@ -437,10 +474,18 @@ class CarPlaybackService : MediaSessionService() {
             .build()
     }
 
-    private fun loadCurrentTrack(startPositionMs: Long, autoPlay: Boolean) {
+    private fun loadCurrentTrack(
+        startPositionMs: Long,
+        autoPlay: Boolean,
+        isAutoRecovery: Boolean = false
+    ) {
         val track = queue.getOrNull(currentIndex) ?: return
         val player = exoPlayer ?: return
         resolveJob?.cancel()
+        if (!isAutoRecovery) {
+            autoRecoveredVideoToAudio = false
+        }
+        CarNetworkHelper.ensureInternetNetworkBound(this)
 
         val audioOnly = stateStore.audioOnlyMode
         applyVideoTrackDisableState(player, audioOnly)
@@ -515,6 +560,9 @@ class CarPlaybackService : MediaSessionService() {
                     .build()
 
                 val rustFactory = RustHttpDataSource.Factory { activeUserAgent }
+                val extractors = DefaultExtractorsFactory()
+                    .setConstantBitrateSeekingEnabled(true)
+                    .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
 
                 val primaryItem = MediaItem.Builder()
                     .setMediaId(track.id)
@@ -527,15 +575,16 @@ class CarPlaybackService : MediaSessionService() {
                         HlsMediaSource.Factory(rustFactory).createMediaSource(primaryItem)
                     }
                     resolved.secondaryAudioUrl != null -> {
-                        val videoSrc = ProgressiveMediaSource.Factory(rustFactory)
+                        val videoSrc = ProgressiveMediaSource.Factory(rustFactory, extractors)
                             .createMediaSource(primaryItem)
                         val audioItem = MediaItem.fromUri(Uri.parse(resolved.secondaryAudioUrl))
-                        val audioSrc = ProgressiveMediaSource.Factory(rustFactory)
+                        val audioSrc = ProgressiveMediaSource.Factory(rustFactory, extractors)
                             .createMediaSource(audioItem)
                         MergingMediaSource(videoSrc, audioSrc)
                     }
                     else -> {
-                        ProgressiveMediaSource.Factory(rustFactory).createMediaSource(primaryItem)
+                        ProgressiveMediaSource.Factory(rustFactory, extractors)
+                            .createMediaSource(primaryItem)
                     }
                 }
 

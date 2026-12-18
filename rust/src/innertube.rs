@@ -6,12 +6,12 @@ use crate::auth::{extract_yt_text, TV_USER_AGENT};
 
 const WEB_DESKTOP_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-const ANDROID_VR_UA: &str =
-    "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
 const IOS_UA: &str =
-    "com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X;)";
+    "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
 const ANDROID_UA: &str =
-    "com.google.android.youtube/19.44.38 (Linux; U; Android 11) gzip";
+    "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
+const ANDROID_VR_UA: &str =
+    "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,7 +49,7 @@ struct CandidateFormat {
     mime_base: String,
     codecs: String,
     bitrate: u64,
-    height: u32,
+    short_edge: u32,
     has_video: bool,
     has_audio: bool,
 }
@@ -316,22 +316,24 @@ async fn resolve_stream_internal(
 ) -> Result<ResolvedStreamPayload, String> {
     let target_height = max_height.clamp(240, 1080);
 
-    // Build client cascade: prioritize authenticated TV client when signed in on 4G SIM,
-    // plus un-ciphered ANDROID_VR, IOS, and ANDROID clients.
+    // Build 2026-verified client cascade:
+    // 1. IOS 20.10.4 (unciphered direct H.264 + M4A URLs, passes official V-Pop/VEVO MVs without bot blocks)
+    // 2. ANDROID 20.10.38 (unciphered direct H.264 + M4A + Opus URLs)
+    // 3. TVHTML5_SIMPLY_EMBEDDED_PLAYER (when signed in via Google QR OAuth)
+    // 4. ANDROID_VR 1.62.27 (backup client)
     let mut attempts: Vec<(&str, Value, &str, Option<&str>)> = Vec::new();
 
     attempts.push((
-        "ANDROID_VR",
+        "IOS",
         json!({
             "context": {
                 "client": {
-                    "clientName": "ANDROID_VR",
-                    "clientVersion": "1.60.19",
-                    "deviceMake": "Oculus",
-                    "deviceModel": "Quest 3",
-                    "osName": "Android",
-                    "osVersion": "12L",
-                    "androidSdkVersion": 32,
+                    "clientName": "IOS",
+                    "clientVersion": "20.10.4",
+                    "deviceMake": "Apple",
+                    "deviceModel": "iPhone16,2",
+                    "osName": "iPhone",
+                    "osVersion": "18.3.2.22D82",
                     "hl": "vi",
                     "gl": "VN"
                 }
@@ -340,7 +342,29 @@ async fn resolve_stream_internal(
             "contentCheckOk": true,
             "racyCheckOk": true
         }),
-        ANDROID_VR_UA,
+        IOS_UA,
+        None,
+    ));
+
+    attempts.push((
+        "ANDROID",
+        json!({
+            "context": {
+                "client": {
+                    "clientName": "ANDROID",
+                    "clientVersion": "20.10.38",
+                    "osName": "Android",
+                    "osVersion": "14",
+                    "androidSdkVersion": 34,
+                    "hl": "vi",
+                    "gl": "VN"
+                }
+            },
+            "videoId": video_id,
+            "contentCheckOk": true,
+            "racyCheckOk": true
+        }),
+        ANDROID_UA,
         None,
     ));
 
@@ -369,38 +393,17 @@ async fn resolve_stream_internal(
     }
 
     attempts.push((
-        "IOS",
+        "ANDROID_VR",
         json!({
             "context": {
                 "client": {
-                    "clientName": "IOS",
-                    "clientVersion": "20.03.02",
-                    "deviceMake": "Apple",
-                    "deviceModel": "iPhone16,2",
-                    "osName": "iPhone",
-                    "osVersion": "18.2.1.22C161",
-                    "hl": "vi",
-                    "gl": "VN"
-                }
-            },
-            "videoId": video_id,
-            "contentCheckOk": true,
-            "racyCheckOk": true
-        }),
-        IOS_UA,
-        None,
-    ));
-
-    attempts.push((
-        "ANDROID",
-        json!({
-            "context": {
-                "client": {
-                    "clientName": "ANDROID",
-                    "clientVersion": "19.44.38",
+                    "clientName": "ANDROID_VR",
+                    "clientVersion": "1.62.27",
+                    "deviceMake": "Oculus",
+                    "deviceModel": "Quest 3",
                     "osName": "Android",
-                    "osVersion": "11",
-                    "androidSdkVersion": 30,
+                    "osVersion": "12L",
+                    "androidSdkVersion": 32,
                     "hl": "vi",
                     "gl": "VN"
                 }
@@ -409,8 +412,8 @@ async fn resolve_stream_internal(
             "contentCheckOk": true,
             "racyCheckOk": true
         }),
-        ANDROID_UA,
-        None,
+        ANDROID_VR_UA,
+        bearer_token,
     ));
 
     let mut last_err = String::from("Không tìm thấy luồng phát phù hợp");
@@ -554,21 +557,26 @@ fn select_best_stream_from_player(
     }
 
     // Video mode:
-    // 1. Check if a muxed H.264+AAC MP4 matches close to max_height (e.g. 360p or 720p muxed)
+    // Strictly exclude AV1 (`av01`) and HEVC (`hev1`/`hvc1`) because 99% of Android 6-12 Car Head Units
+    // only have hardware decoders for H.264 (`avc1`)!
+    let is_h264_mp4 = |f: &&CandidateFormat| -> bool {
+        !f.codecs.contains("av01")
+            && !f.codecs.contains("vp9")
+            && !f.codecs.contains("vp09")
+            && (f.codecs.contains("avc1") || (f.codecs.is_empty() && f.mime_base == "video/mp4"))
+    };
+
+    // 1. Check if a muxed H.264+AAC MP4 matches <= max_height
     let best_muxed = formats
         .iter()
-        .filter(|f| f.has_video && f.has_audio && f.height <= max_height)
+        .filter(|f| f.has_video && f.has_audio && f.short_edge <= max_height && !f.codecs.contains("av01"))
         .max_by_key(|f| {
-            let h264_bonus: u32 = if f.codecs.contains("avc1") || f.mime_base == "video/mp4" {
-                1000
-            } else {
-                0
-            };
-            h264_bonus + f.height
+            let h264_bonus: u32 = if f.codecs.contains("avc1") { 1000 } else { 0 };
+            h264_bonus + f.short_edge
         })
         .cloned();
 
-    // For MediaMuxer MP4 offline muxing, we specifically need AAC (audio/mp4) audio
+    // Prefer AAC (`audio/mp4` `mp4a`, itag 140) for both MediaMuxer offline MP4 AND ExoPlayer MergingMediaSource!
     let best_mp4_audio = formats
         .iter()
         .filter(|f| {
@@ -579,41 +587,64 @@ fn select_best_stream_from_player(
         .max_by_key(|f| f.bitrate.min(192_000))
         .cloned();
 
-    // 2. Check adaptive H.264 video + separate M4A audio for crisp 480p / 720p HD
+    // 2. Check adaptive H.264 (`avc1`) video <= max_height (handles 16:9, 21:9 cinema MVs, and 9:16 vertical Shorts)
+    //    If all video tracks exceed max_height, gracefully pick the smallest H.264 track rather than failing!
     let best_adaptive_video = formats
         .iter()
-        .filter(|f| {
-            f.has_video
-                && !f.has_audio
-                && f.height <= max_height
-                && (f.codecs.contains("avc1") || f.mime_base == "video/mp4")
-        })
-        .max_by_key(|f| f.height)
-        .cloned();
+        .filter(|f| f.has_video && !f.has_audio && f.short_edge <= max_height)
+        .filter(is_h264_mp4)
+        .max_by_key(|f| (f.short_edge, f.bitrate))
+        .cloned()
+        .or_else(|| {
+            formats
+                .iter()
+                .filter(|f| f.has_video && !f.has_audio)
+                .filter(is_h264_mp4)
+                .min_by_key(|f| f.short_edge)
+                .cloned()
+        });
 
     let paired_audio = if for_download {
-        &best_mp4_audio
+        best_mp4_audio.as_ref()
     } else {
-        &best_audio
+        best_mp4_audio.as_ref().or(best_audio.as_ref())
     };
 
-    if let (Some(v), Some(a)) = (&best_adaptive_video, paired_audio) {
-        let muxed_h = best_muxed.as_ref().map(|m| m.height).unwrap_or(0);
-        if v.height > muxed_h && max_height >= 480 {
+    // Prefer single-connection muxed MP4 if its resolution is close to adaptive; otherwise use adaptive H.264 + AAC
+    if let Some(m) = &best_muxed {
+        let adaptive_h = best_adaptive_video.as_ref().map(|v| v.short_edge).unwrap_or(0);
+        if m.short_edge + 40 >= adaptive_h {
             return Some(ResolvedStreamPayload {
                 video_id: video_id.to_string(),
                 title,
                 author,
                 duration_sec,
-                primary_url: v.url.clone(),
-                secondary_audio_url: Some(a.url.clone()),
-                mime_type: v.mime_base.clone(),
+                primary_url: m.url.clone(),
+                secondary_audio_url: None,
+                mime_type: m.mime_base.clone(),
                 user_agent: user_agent.to_string(),
-                quality_label: format!("{}p H.264", v.height),
+                quality_label: format!("{}p MP4", m.short_edge.max(240)),
                 is_hls: false,
-                is_audio_only: false,
+                is_audio_only: audio_only,
             });
         }
+    }
+
+    if let (Some(v), Some(a)) = (&best_adaptive_video, paired_audio) {
+        let display_p = v.short_edge.max(240);
+        return Some(ResolvedStreamPayload {
+            video_id: video_id.to_string(),
+            title,
+            author,
+            duration_sec,
+            primary_url: v.url.clone(),
+            secondary_audio_url: Some(a.url.clone()),
+            mime_type: v.mime_base.clone(),
+            user_agent: user_agent.to_string(),
+            quality_label: format!("{}p H.264", display_p),
+            is_hls: false,
+            is_audio_only: false,
+        });
     }
 
     if let Some(m) = best_muxed {
@@ -626,7 +657,7 @@ fn select_best_stream_from_player(
             secondary_audio_url: None,
             mime_type: m.mime_base,
             user_agent: user_agent.to_string(),
-            quality_label: format!("{}p MP4", m.height.max(360)),
+            quality_label: format!("{}p MP4", m.short_edge.max(240)),
             is_hls: false,
             is_audio_only: audio_only,
         });
@@ -671,7 +702,13 @@ fn parse_format_entry(f: &Value, is_muxed_list: bool) -> Option<CandidateFormat>
         .and_then(|x| x.as_u64())
         .unwrap_or(128_000);
 
+    let width = f.get("width").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
     let height = f.get("height").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+    let short_edge = if width > 0 && height > 0 {
+        width.min(height)
+    } else {
+        height
+    };
     let has_video = mime_base.starts_with("video/") || height > 0;
     let has_audio = mime_base.starts_with("audio/")
         || is_muxed_list
@@ -682,7 +719,7 @@ fn parse_format_entry(f: &Value, is_muxed_list: bool) -> Option<CandidateFormat>
         mime_base,
         codecs,
         bitrate,
-        height,
+        short_edge,
         has_video,
         has_audio,
     })

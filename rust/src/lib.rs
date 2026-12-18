@@ -5,6 +5,7 @@ pub mod streamer;
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -21,62 +22,102 @@ use crate::streamer::StreamManager;
 
 struct CoreContext {
     runtime: Runtime,
-    http: Client,
+    /// Primary Dual-Stack Happy Eyeballs client: works natively on IPv6-only 4G SIMs (Viettel/VinaPhone/MobiFone)
+    /// AND respects Android Bionic `fwmarkd` cellular routing when Wi-Fi Dashcam is connected.
+    http_dual: Client,
+    /// Secondary IPv4-forced client: automatic fallback if a router has a blackholed IPv6 route.
+    http_v4: Client,
+    prefer_v4: AtomicBool,
     auth: AuthManager,
     streamer: StreamManager,
     downloader: DownloadTracker,
 }
 
-static CORE: OnceLock<CoreContext> = OnceLock::new();
+impl CoreContext {
+    fn primary_http(&self) -> &Client {
+        if self.prefer_v4.load(Ordering::Relaxed) {
+            &self.http_v4
+        } else {
+            &self.http_dual
+        }
+    }
+
+    fn alternate_http(&self) -> (&Client, bool) {
+        let was_v4 = self.prefer_v4.load(Ordering::Relaxed);
+        if was_v4 {
+            (&self.http_dual, false)
+        } else {
+            (&self.http_v4, true)
+        }
+    }
+
+    fn mark_preferred_v4(&self, use_v4: bool) {
+        self.prefer_v4.store(use_v4, Ordering::Relaxed);
+    }
+}
+
+static CORE: OnceLock<Result<CoreContext, String>> = OnceLock::new();
 
 #[allow(deprecated)]
 fn ensure_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
-fn build_http_client() -> Client {
+fn build_dual_http_client() -> Result<Client, String> {
     ensure_crypto_provider();
-    // Bind 0.0.0.0 (IPv4) first to avoid 25-second hangs on broken IPv6 APNs common on Car 4G SIM modems!
     Client::builder()
-        .local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
-        .connect_timeout(Duration::from_secs(8))
+        .connect_timeout(Duration::from_secs(6))
         .timeout(Duration::from_secs(20))
         .pool_idle_timeout(Duration::from_secs(60))
         .gzip(true)
         .build()
-        .or_else(|_| {
-            Client::builder()
-                .connect_timeout(Duration::from_secs(8))
-                .timeout(Duration::from_secs(20))
-                .gzip(true)
-                .build()
-        })
-        .expect("Failed to initialize rustls reqwest client")
+        .map_err(|e| format!("Lỗi khởi tạo rustls dual-stack client: {e}"))
 }
 
-fn init_core_internal(storage_path: PathBuf) -> &'static CoreContext {
-    CORE.get_or_init(|| {
+fn build_ipv4_http_client() -> Result<Client, String> {
+    ensure_crypto_provider();
+    Client::builder()
+        .local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        .connect_timeout(Duration::from_secs(6))
+        .timeout(Duration::from_secs(20))
+        .pool_idle_timeout(Duration::from_secs(60))
+        .gzip(true)
+        .build()
+        .or_else(|_| build_dual_http_client())
+}
+
+fn init_core_internal(storage_path: PathBuf) -> Result<&'static CoreContext, String> {
+    let res = CORE.get_or_init(|| {
         ensure_crypto_provider();
         let runtime = Builder::new_multi_thread()
             .worker_threads(3)
             .thread_name("lptube-rust")
             .enable_all()
             .build()
-            .expect("Failed to start Tokio runtime");
+            .map_err(|e| format!("Không thể khởi chạy Tokio runtime: {e}"))?;
 
-        CoreContext {
+        let http_dual = build_dual_http_client()?;
+        let http_v4 = build_ipv4_http_client()?;
+
+        Ok(CoreContext {
             runtime,
-            http: build_http_client(),
+            http_dual,
+            http_v4,
+            prefer_v4: AtomicBool::new(false),
             auth: AuthManager::new(storage_path),
             streamer: StreamManager::new(),
             downloader: DownloadTracker::new(),
-        }
-    })
+        })
+    });
+    res.as_ref().map_err(|e| e.clone())
 }
 
 fn core() -> Result<&'static CoreContext, String> {
-    CORE.get()
-        .ok_or_else(|| "LPTube Rust Core chưa được khởi tạo (jniInit)".to_string())
+    match CORE.get() {
+        Some(Ok(ctx)) => Ok(ctx),
+        Some(Err(e)) => Err(e.clone()),
+        None => Err("LPTube Rust Core chưa được khởi tạo (jniInit)".to_string()),
+    }
 }
 
 fn jstr_to_rust(env: &mut JNIEnv, s: JString) -> String {
@@ -118,9 +159,11 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniInit(
     storage_dir: JString,
 ) -> jstring {
     let dir = PathBuf::from(jstr_to_rust(&mut env, storage_dir));
-    let ctx = init_core_internal(dir);
-    let status = ctx.auth.get_status();
-    rust_to_jstr(&mut env, &json_ok(status))
+    let resp = match init_core_internal(dir) {
+        Ok(ctx) => json_ok(ctx.auth.get_status()),
+        Err(e) => json_err(e),
+    };
+    rust_to_jstr(&mut env, &resp)
 }
 
 #[no_mangle]
@@ -160,10 +203,21 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniStartGoogleLogin(
     _class: JClass,
 ) -> jstring {
     let resp = match core() {
-        Ok(ctx) => match ctx.runtime.block_on(ctx.auth.start_device_flow(&ctx.http)) {
-            Ok(payload) => json_ok(payload),
-            Err(e) => json_err(e),
-        },
+        Ok(ctx) => ctx.runtime.block_on(async {
+            match ctx.auth.start_device_flow(ctx.primary_http()).await {
+                Ok(payload) => json_ok(payload),
+                Err(_) => {
+                    let (alt, is_v4) = ctx.alternate_http();
+                    match ctx.auth.start_device_flow(alt).await {
+                        Ok(payload) => {
+                            ctx.mark_preferred_v4(is_v4);
+                            json_ok(payload)
+                        }
+                        Err(e) => json_err(e),
+                    }
+                }
+            }
+        }),
         Err(e) => json_err(e),
     };
     rust_to_jstr(&mut env, &resp)
@@ -179,7 +233,7 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniPollGoogleLogin(
     let resp = match core() {
         Ok(ctx) => match ctx
             .runtime
-            .block_on(ctx.auth.poll_device_token(&ctx.http, &code))
+            .block_on(ctx.auth.poll_device_token(ctx.primary_http(), &code))
         {
             Ok(status) => json_ok(status),
             Err(e) => json_err(e),
@@ -210,10 +264,20 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniSearchYouTube(
     let q = jstr_to_rust(&mut env, query);
     let resp = match core() {
         Ok(ctx) => ctx.runtime.block_on(async {
-            let tok = ctx.auth.valid_access_token(&ctx.http).await;
-            match innertube::search_youtube(&ctx.http, tok.as_deref(), &q).await {
+            let http = ctx.primary_http();
+            let tok = ctx.auth.valid_access_token(http).await;
+            match innertube::search_youtube(http, tok.as_deref(), &q).await {
                 Ok(items) => json_ok(items),
-                Err(e) => json_err(e),
+                Err(_) => {
+                    let (alt, is_v4) = ctx.alternate_http();
+                    match innertube::search_youtube(alt, tok.as_deref(), &q).await {
+                        Ok(items) => {
+                            ctx.mark_preferred_v4(is_v4);
+                            json_ok(items)
+                        }
+                        Err(e) => json_err(e),
+                    }
+                }
             }
         }),
         Err(e) => json_err(e),
@@ -230,10 +294,20 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniFetchYouTubeFeed(
     let kind = jstr_to_rust(&mut env, feed_kind);
     let resp = match core() {
         Ok(ctx) => ctx.runtime.block_on(async {
-            let tok = ctx.auth.valid_access_token(&ctx.http).await;
-            match innertube::fetch_feed(&ctx.http, tok.as_deref(), &kind).await {
+            let http = ctx.primary_http();
+            let tok = ctx.auth.valid_access_token(http).await;
+            match innertube::fetch_feed(http, tok.as_deref(), &kind).await {
                 Ok(items) => json_ok(items),
-                Err(e) => json_err(e),
+                Err(_) => {
+                    let (alt, is_v4) = ctx.alternate_http();
+                    match innertube::fetch_feed(alt, tok.as_deref(), &kind).await {
+                        Ok(items) => {
+                            ctx.mark_preferred_v4(is_v4);
+                            json_ok(items)
+                        }
+                        Err(e) => json_err(e),
+                    }
+                }
             }
         }),
         Err(e) => json_err(e),
@@ -251,16 +325,34 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniResolveStream(
 ) -> jstring {
     let vid = jstr_to_rust(&mut env, video_id);
     let is_audio = audio_only == JNI_TRUE;
-    let max_h = if max_height <= 0 { 720 } else { max_height as u32 };
+    let max_h = if max_height <= 0 { 360 } else { max_height as u32 };
 
     let resp = match core() {
         Ok(ctx) => ctx.runtime.block_on(async {
-            let tok = ctx.auth.valid_access_token(&ctx.http).await;
-            match innertube::resolve_playback_stream(&ctx.http, tok.as_deref(), &vid, is_audio, max_h)
+            let http = ctx.primary_http();
+            let tok = ctx.auth.valid_access_token(http).await;
+            match innertube::resolve_playback_stream(http, tok.as_deref(), &vid, is_audio, max_h)
                 .await
             {
                 Ok(stream) => json_ok(stream),
-                Err(e) => json_err(e),
+                Err(_) => {
+                    let (alt, is_v4) = ctx.alternate_http();
+                    match innertube::resolve_playback_stream(
+                        alt,
+                        tok.as_deref(),
+                        &vid,
+                        is_audio,
+                        max_h,
+                    )
+                    .await
+                    {
+                        Ok(stream) => {
+                            ctx.mark_preferred_v4(is_v4);
+                            json_ok(stream)
+                        }
+                        Err(e) => json_err(e),
+                    }
+                }
             }
         }),
         Err(e) => json_err(e),
@@ -283,16 +375,35 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniStreamOpen(
     let start = start_offset.max(0) as u64;
 
     let resp = match core() {
-        Ok(ctx) => match ctx
-            .runtime
-            .block_on(ctx.streamer.open(&ctx.http, u, ua, start, requested_length))
-        {
-            Ok((handle, length)) => json_ok(json!({
-                "handle": handle,
-                "length": length
-            })),
-            Err(e) => json_err(e),
-        },
+        Ok(ctx) => ctx.runtime.block_on(async {
+            match ctx
+                .streamer
+                .open(ctx.primary_http(), u.clone(), ua.clone(), start, requested_length)
+                .await
+            {
+                Ok((handle, length)) => json_ok(json!({
+                    "handle": handle,
+                    "length": length
+                })),
+                Err(_) => {
+                    let (alt, is_v4) = ctx.alternate_http();
+                    match ctx
+                        .streamer
+                        .open(alt, u, ua, start, requested_length)
+                        .await
+                    {
+                        Ok((handle, length)) => {
+                            ctx.mark_preferred_v4(is_v4);
+                            json_ok(json!({
+                                "handle": handle,
+                                "length": length
+                            }))
+                        }
+                        Err(e) => json_err(e),
+                    }
+                }
+            }
+        }),
         Err(e) => json_err(e),
     };
     rust_to_jstr(&mut env, &resp)
@@ -336,7 +447,10 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniStreamReadDirect(
     // and `off + len <= cap` is verified above while ExoPlayer's loader thread owns the buffer.
     let dst = unsafe { std::slice::from_raw_parts_mut(ptr.add(off), len) };
 
-    match ctx.runtime.block_on(ctx.streamer.read(&ctx.http, handle, dst)) {
+    match ctx
+        .runtime
+        .block_on(ctx.streamer.read(ctx.primary_http(), handle, dst))
+    {
         Ok(0) => -1, // Media3 C.RESULT_END_OF_INPUT
         Ok(n) => n as jint,
         Err(_) => -2,
@@ -368,18 +482,30 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniResolveDownloadStr
 
     let resp = match core() {
         Ok(ctx) => ctx.runtime.block_on(async {
-            let tok = ctx.auth.valid_access_token(&ctx.http).await;
-            match innertube::resolve_download_stream(
-                &ctx.http,
-                tok.as_deref(),
-                &vid,
-                is_audio,
-                max_h,
-            )
-            .await
+            let http = ctx.primary_http();
+            let tok = ctx.auth.valid_access_token(http).await;
+            match innertube::resolve_download_stream(http, tok.as_deref(), &vid, is_audio, max_h)
+                .await
             {
                 Ok(stream) => json_ok(stream),
-                Err(e) => json_err(e),
+                Err(_) => {
+                    let (alt, is_v4) = ctx.alternate_http();
+                    match innertube::resolve_download_stream(
+                        alt,
+                        tok.as_deref(),
+                        &vid,
+                        is_audio,
+                        max_h,
+                    )
+                    .await
+                    {
+                        Ok(stream) => {
+                            ctx.mark_preferred_v4(is_v4);
+                            json_ok(stream)
+                        }
+                        Err(e) => json_err(e),
+                    }
+                }
             }
         }),
         Err(e) => json_err(e),
@@ -408,7 +534,7 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniDownloadToFile(
             }
             match ctx.runtime.block_on(
                 ctx.downloader
-                    .download_to_file(&ctx.http, &u, &ua, &dst, false),
+                    .download_to_file(ctx.primary_http(), &u, &ua, &dst, false),
             ) {
                 Ok(bytes_written) => json_ok(json!({ "bytes": bytes_written })),
                 Err(e) => json_err(e),
@@ -459,7 +585,7 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniFetchBytes<'local>
     let u = jstr_to_rust(&mut env, url);
     let bytes_opt = core().ok().and_then(|ctx| {
         ctx.runtime.block_on(async {
-            let resp = ctx.http.get(&u).send().await.ok()?;
+            let resp = ctx.primary_http().get(&u).send().await.ok()?;
             if !resp.status().is_success() {
                 return None;
             }
@@ -509,6 +635,110 @@ mod tests {
 
     #[test]
     fn test_rustls_client_initialization() {
-        let _client = build_http_client();
+        let _dual = build_dual_http_client().unwrap();
+        let _v4 = build_ipv4_http_client().unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn test_live_youtube_e2e() {
+        let http = build_dual_http_client().unwrap();
+        let streamer = StreamManager::new();
+
+        println!("--- 1. Testing Home Feed ---");
+        let home = innertube::fetch_feed(&http, None, "home").await.expect("home feed failed");
+        println!("Home feed count: {}", home.len());
+        assert!(!home.is_empty(), "Home feed returned 0 items");
+
+        println!("--- 2. Testing V-Pop Official Music Video Search ---");
+        let vpop = innertube::search_youtube(&http, None, "Sơn Tùng M-TP official mv")
+            .await
+            .expect("search failed");
+        println!("V-Pop search count: {}", vpop.len());
+        assert!(!vpop.is_empty(), "V-Pop search returned 0 items");
+
+        let mut test_videos = Vec::new();
+        if let Some(first_vpop) = vpop.iter().find(|x| x.item_type == "video" && !x.is_live) {
+            test_videos.push(("VPOP_MV", first_vpop.id.clone(), first_vpop.title.clone()));
+        }
+        if let Some(second_vpop) = vpop.iter().filter(|x| x.item_type == "video" && !x.is_live).nth(1) {
+            test_videos.push(("VPOP_MV_2", second_vpop.id.clone(), second_vpop.title.clone()));
+        }
+        if let Some(first_home) = home.iter().find(|x| x.item_type == "video" && !x.is_live) {
+            test_videos.push(("HOME_MIX", first_home.id.clone(), first_home.title.clone()));
+        }
+
+        for (tag, vid, title) in &test_videos {
+            println!("--- 3. Testing Stream Extraction & Multi-Chunk (>600KB) Read for [{tag}] {vid} ({title}) ---");
+            // Test Audio-Only
+            let audio_stream = innertube::resolve_playback_stream(&http, None, vid, true, 360)
+                .await
+                .unwrap_or_else(|e| panic!("Audio resolve failed for {vid}: {e}"));
+            println!(
+                "  [Audio] quality={} mime={} ua_prefix={}",
+                audio_stream.quality_label,
+                audio_stream.mime_type,
+                &audio_stream.user_agent[..audio_stream.user_agent.len().min(28)]
+            );
+            let (handle, rem) = streamer
+                .open(&http, audio_stream.primary_url.clone(), audio_stream.user_agent.clone(), 0, -1)
+                .await
+                .unwrap_or_else(|e| panic!("Audio stream open failed for {vid}: {e}"));
+            assert!(rem > 10_000, "Unexpectedly tiny audio stream length: {rem}");
+
+            let mut total_read = 0usize;
+            let mut buf = vec![0u8; 32 * 1024];
+            while total_read < 600 * 1024 {
+                let n = streamer
+                    .read(&http, handle, &mut buf)
+                    .await
+                    .unwrap_or_else(|e| panic!("Audio chunk read failed at {total_read} for {vid}: {e}"));
+                if n == 0 {
+                    break;
+                }
+                total_read += n;
+            }
+            streamer.close(handle);
+            println!("  [Audio] streamed {total_read} bytes across 512KB chunk boundary (total={rem})");
+            assert!(total_read >= 600 * 1024 || (total_read as i64) == rem);
+
+            // Test 360p H.264 Video Mode
+            let video_stream = innertube::resolve_playback_stream(&http, None, vid, false, 360)
+                .await
+                .unwrap_or_else(|e| panic!("360p Video resolve failed for {vid}: {e}"));
+            println!(
+                "  [360p] quality={} mime={} has_secondary={}",
+                video_stream.quality_label,
+                video_stream.mime_type,
+                video_stream.secondary_audio_url.is_some()
+            );
+            let (v_handle, v_rem) = streamer
+                .open(&http, video_stream.primary_url.clone(), video_stream.user_agent.clone(), 0, -1)
+                .await
+                .unwrap_or_else(|e| panic!("360p stream open failed for {vid}: {e}"));
+            let n_v = streamer.read(&http, v_handle, &mut buf).await.expect("360p read failed");
+            streamer.close(v_handle);
+            println!("  [360p] opened total_bytes={v_rem}, first read={n_v} bytes");
+            assert!(n_v > 0);
+
+            // Test 720p H.264 Video Mode
+            let hd_stream = innertube::resolve_playback_stream(&http, None, vid, false, 720)
+                .await
+                .unwrap_or_else(|e| panic!("720p Video resolve failed for {vid}: {e}"));
+            println!(
+                "  [720p] quality={} mime={} has_secondary={}",
+                hd_stream.quality_label,
+                hd_stream.mime_type,
+                hd_stream.secondary_audio_url.is_some()
+            );
+            assert!(hd_stream.quality_label.contains("H.264") || hd_stream.quality_label.contains("MP4"));
+        }
+
+        println!("--- 4. Testing Google QR OAuth Device Code Endpoint ---");
+        let tmp_dir = std::env::temp_dir().join("lptube_e2e_auth_test");
+        let auth = AuthManager::new(tmp_dir);
+        let qr = auth.start_device_flow(&http).await.expect("OAuth device code failed");
+        println!("OAuth user_code={} url={} qr_size={}", qr.user_code, qr.verification_url, qr.qr_size);
+        assert!(!qr.user_code.is_empty());
     }
 }
