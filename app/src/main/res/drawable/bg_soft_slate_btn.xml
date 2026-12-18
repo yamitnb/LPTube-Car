@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Soft Slate Square Transport Button (matching bg-slate-100 border-slate-200/80 rounded-2xl) -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="@color/car_ripple_light">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="16dp" />
+            <solid android:color="#F1F5F9" />
+            <stroke
+                android:width="1dp"
+                android:color="#E2E8F0" />
+        </shape>
+    </item>
+</ripple>

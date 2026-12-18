@@ -19,7 +19,8 @@ class MediaListAdapter(
 
     private val items = ArrayList<MediaTrack>()
     private var activeTrackId: String? = null
-    private var accentColor: Int = 0xFFF43F5E.toInt()
+    private var isActivePlaying: Boolean = false
+    private var accentColor: Int = 0xFFE11D48.toInt()
 
     fun submitList(newItems: List<MediaTrack>) {
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
@@ -35,15 +36,16 @@ class MediaListAdapter(
         diff.dispatchUpdatesTo(this)
     }
 
-    fun setActiveTrack(trackId: String?) {
-        if (activeTrackId == trackId) return
+    fun setActiveTrack(trackId: String?, isPlaying: Boolean = false) {
+        if (activeTrackId == trackId && isActivePlaying == isPlaying) return
         val prevId = activeTrackId
         activeTrackId = trackId
+        isActivePlaying = isPlaying
         if (prevId != null) {
             val prevIdx = items.indexOfFirst { it.id == prevId }
             if (prevIdx >= 0) notifyItemChanged(prevIdx)
         }
-        if (trackId != null) {
+        if (trackId != null && trackId != prevId) {
             val newIdx = items.indexOfFirst { it.id == trackId }
             if (newIdx >= 0) notifyItemChanged(newIdx)
         }
@@ -64,7 +66,8 @@ class MediaListAdapter(
 
     override fun onBindViewHolder(holder: TrackViewHolder, position: Int) {
         val item = items[position]
-        holder.bind(item, item.id == activeTrackId, accentColor, onTrackClicked, onDownloadClicked)
+        val active = (item.id == activeTrackId)
+        holder.bind(item, active, active && isActivePlaying, accentColor, onTrackClicked, onDownloadClicked)
     }
 
     override fun getItemCount(): Int = items.size
@@ -72,15 +75,17 @@ class MediaListAdapter(
     class TrackViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val root: View = itemView.findViewById(R.id.itemRoot)
         private val imgThumb: ImageView = itemView.findViewById(R.id.imgThumb)
-        private val txtBadge: TextView = itemView.findViewById(R.id.txtItemBadge)
         private val txtTitle: TextView = itemView.findViewById(R.id.txtItemTitle)
         private val txtSubtitle: TextView = itemView.findViewById(R.id.txtItemSubtitle)
+        private val itemEqView: EqualizerBarsView = itemView.findViewById(R.id.itemEqView)
         private val txtDuration: TextView = itemView.findViewById(R.id.txtItemDuration)
+        private val txtBadge: TextView = itemView.findViewById(R.id.txtItemBadge)
         private val btnDownload: ImageButton = itemView.findViewById(R.id.btnItemDownload)
 
         fun bind(
             track: MediaTrack,
             isActive: Boolean,
+            isAnimatingEq: Boolean,
             accentColor: Int,
             onClick: (MediaTrack) -> Unit,
             onDownload: (MediaTrack) -> Unit
@@ -88,16 +93,32 @@ class MediaListAdapter(
             root.setBackgroundResource(
                 if (isActive) R.drawable.bg_track_item_active else R.drawable.bg_track_item
             )
-            txtBadge.text = track.badgeLabel
-            txtBadge.setTextColor(accentColor)
             txtTitle.text = track.title
-            txtTitle.setTextColor(if (isActive) accentColor else 0xFF0F172A.toInt())
+            txtTitle.setTextColor(if (isActive) 0xFFBE123C.toInt() else 0xFF0F172A.toInt())
             txtSubtitle.text = track.subtitle
-            txtDuration.text = track.durationText
 
-            val canDownload = track.sourceType == SourceType.YOUTUBE_VIDEO && !track.isLive
-            btnDownload.visibility = if (canDownload) View.VISIBLE else View.GONE
-            btnDownload.setOnClickListener { onDownload(track) }
+            if (isActive) {
+                txtDuration.visibility = View.GONE
+                itemEqView.visibility = View.VISIBLE
+                itemEqView.setBarColor(accentColor)
+                itemEqView.setAnimating(isAnimatingEq)
+            } else {
+                itemEqView.setAnimating(false)
+                itemEqView.visibility = View.GONE
+                txtDuration.visibility = View.VISIBLE
+                txtDuration.text = track.durationText
+            }
+
+            val isYtVideo = track.sourceType == SourceType.YOUTUBE_VIDEO
+            if (isYtVideo && !track.isLive) {
+                txtBadge.visibility = View.GONE
+                btnDownload.visibility = View.VISIBLE
+                btnDownload.setOnClickListener { onDownload(track) }
+            } else {
+                btnDownload.visibility = View.GONE
+                txtBadge.visibility = View.VISIBLE
+                txtBadge.text = track.badgeLabel
+            }
 
             ThumbnailLoader.loadInto(imgThumb, track)
             root.setOnClickListener { onClick(track) }

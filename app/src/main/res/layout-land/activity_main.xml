@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- LPTube Car v1.5.0 — Concept 1: CarPlay Daylight (2-Column Airy Workspace + Bottom Floating CarPlay Dock) -->
+<!-- LPTube Car v1.6.0 — 1:1 Pixel-Faithful CarPlay Daylight UI (Concept 1 Demo) -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -10,146 +10,108 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@color/car_bg"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="vertical"
-        android:paddingStart="10dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="8dp">
+        android:padding="12dp">
 
-        <!-- Ultra-Clean Minimal Top Daylight Status Strip (26dp) -->
-        <LinearLayout
-            android:id="@+id/topHudBar"
-            android:layout_width="match_parent"
-            android:layout_height="26dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp">
-
-            <TextView
-                android:id="@+id/txtAppBrand"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:letterSpacing="0.06"
-                android:text="● LPTUBE CAR"
-                android:textColor="@color/car_sport_red_dark"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/txtUsbBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:background="@drawable/bg_chip_idle"
-                android:paddingStart="8dp"
-                android:paddingTop="2dp"
-                android:paddingEnd="8dp"
-                android:paddingBottom="2dp"
-                android:singleLine="true"
-                android:text="Đang quét nhạc..."
-                android:textColor="@color/car_text_secondary"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/txtDuckAlert"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_badge_rose"
-                android:paddingStart="8dp"
-                android:paddingTop="2dp"
-                android:paddingEnd="8dp"
-                android:paddingBottom="2dp"
-                android:singleLine="true"
-                android:text="Bản đồ · Hạ nhạc 25%"
-                android:textColor="@color/car_amber"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/txtDownloadHud"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_badge_rose"
-                android:clickable="true"
-                android:focusable="true"
-                android:paddingStart="8dp"
-                android:paddingTop="2dp"
-                android:paddingEnd="8dp"
-                android:paddingBottom="2dp"
-                android:singleLine="true"
-                android:text="Đang tải..."
-                android:textColor="@color/car_sport_red_dark"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
-
-            <TextView
-                android:id="@+id/txtCodecHud"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_chip_idle"
-                android:fontFamily="monospace"
-                android:paddingStart="8dp"
-                android:paddingTop="2dp"
-                android:paddingEnd="8dp"
-                android:paddingBottom="2dp"
-                android:singleLine="true"
-                android:text="Sẵn sàng"
-                android:textColor="@color/car_text_secondary"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Main 2-Column CarPlay Daylight Workspace (Zero left sidebar clutter!) -->
+        <!-- Main 2-Column CarPlay Daylight Workspace (5:7 grid ratio, matching Demo col-span-5 + col-span-7) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="6dp"
             android:layout_weight="1"
             android:baselineAligned="false"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:orientation="horizontal">
 
-            <!-- LEFT COLUMN (0.88 weight): Driver-Reach Hero Now Playing Card -->
+            <!-- LEFT (5 cols): Driver-Reach Hero Now Playing Card -->
             <LinearLayout
                 android:id="@+id/stagePanel"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="0.88"
+                android:layout_weight="5"
                 android:background="@drawable/bg_glass_panel"
+                android:elevation="5dp"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="14dp">
 
-                <!-- Stage Header: Badge + Daylight Segmented Switch + Fullscreen -->
+                <!-- Stage Header: [●] LPTUBE CAR [MP3]  <-->  [Chỉ Nhạc | Video] -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="32dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
+                    <View
+                        android:id="@+id/dotBrandAccent"
+                        android:layout_width="9dp"
+                        android:layout_height="9dp"
+                        android:background="@drawable/bg_dot_rose" />
+
+                    <TextView
+                        android:id="@+id/txtAppBrand"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="7dp"
+                        android:letterSpacing="0.04"
+                        android:singleLine="true"
+                        android:text="LPTUBE CAR"
+                        android:textColor="@color/car_text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
                     <TextView
                         android:id="@+id/txtStageBadge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginStart="7dp"
                         android:background="@drawable/bg_badge_rose"
-                        android:fontFamily="monospace"
-                        android:paddingStart="9dp"
-                        android:paddingTop="3dp"
-                        android:paddingEnd="9dp"
-                        android:paddingBottom="3dp"
-                        android:text="SẴN SÀNG"
+                        android:paddingStart="8dp"
+                        android:paddingTop="2dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="2dp"
+                        android:singleLine="true"
+                        android:text="YT"
                         android:textColor="@color/car_sport_red_dark"
                         android:textSize="10sp"
                         android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtDownloadHud"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_badge_rose"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingStart="7dp"
+                        android:paddingTop="2dp"
+                        android:paddingEnd="7dp"
+                        android:paddingBottom="2dp"
+                        android:singleLine="true"
+                        android:text="Đang tải..."
+                        android:textColor="@color/car_sport_red_dark"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/txtDuckAlert"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_badge_rose"
+                        android:paddingStart="7dp"
+                        android:paddingTop="2dp"
+                        android:paddingEnd="7dp"
+                        android:paddingBottom="2dp"
+                        android:singleLine="true"
+                        android:text="25%"
+                        android:textColor="@color/car_amber"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
 
                     <View
                         android:layout_width="0dp"
@@ -183,7 +145,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="@string/mode_audio_only"
                                 android:textColor="@color/car_sport_red_dark"
-                                android:textSize="10sp"
+                                android:textSize="11sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
@@ -203,81 +165,171 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/mode_video"
-                                android:textColor="@color/car_text_secondary"
-                                android:textSize="10sp"
+                                android:textColor="@color/car_text_muted"
+                                android:textSize="11sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
                     </LinearLayout>
-
-                    <ImageButton
-                        android:id="@+id/btnFullscreen"
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_tactile_button"
-                        android:contentDescription="Phóng to toàn màn hình"
-                        android:padding="7dp"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_fullscreen"
-                        android:tint="@color/car_text_primary" />
                 </LinearLayout>
 
-                <!-- Flexible Visual Stage (Soft Daylight Audio Card OR Sleek Video Preview) -->
+                <!-- Center Hero Visual Area (Audio Hero Card OR Live Video Preview with Zoom Pill) -->
                 <FrameLayout
                     android:id="@+id/stageFrame"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_marginTop="8dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_pill_dark">
+                    android:layout_marginTop="10dp"
+                    android:layout_marginBottom="10dp"
+                    android:layout_weight="1">
 
-                    <androidx.media3.ui.PlayerView
-                        android:id="@+id/playerView"
+                    <!-- Video Mode Preview Card (matching Demo lines 864-877) -->
+                    <FrameLayout
+                        android:id="@+id/videoStageGroup"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
-                        android:background="#0F172A"
-                        android:visibility="gone" />
+                        android:background="@drawable/bg_video_stage_dark"
+                        android:visibility="gone">
 
+                        <androidx.media3.ui.PlayerView
+                            android:id="@+id/playerView"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="top"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:padding="10dp">
+
+                            <TextView
+                                android:id="@+id/txtCodecHud"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="#73000000"
+                                android:fontFamily="monospace"
+                                android:paddingStart="8dp"
+                                android:paddingTop="3dp"
+                                android:paddingEnd="8dp"
+                                android:paddingBottom="3dp"
+                                android:singleLine="true"
+                                android:text="360p H.264"
+                                android:textColor="#FFFFFF"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+
+                            <View
+                                android:layout_width="0dp"
+                                android:layout_height="1dp"
+                                android:layout_weight="1" />
+
+                            <TextView
+                                android:id="@+id/btnQualityCycle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="26dp"
+                                android:background="#40FFFFFF"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center"
+                                android:paddingStart="9dp"
+                                android:paddingEnd="9dp"
+                                android:text="Đổi nét"
+                                android:textColor="#FFFFFF"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/btnFullscreen"
+                                android:layout_width="wrap_content"
+                                android:layout_height="26dp"
+                                android:layout_marginStart="6dp"
+                                android:background="@drawable/bg_sport_red_button"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center"
+                                android:paddingStart="10dp"
+                                android:paddingEnd="10dp"
+                                android:text="⛶ Phóng to"
+                                android:textColor="#FFFFFF"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </FrameLayout>
+
+                    <!-- Audio Mode Hero Card (matching Demo lines 879-892: 88dp rounded cover + EQ status + 2-line bold title + subtitle) -->
                     <LinearLayout
                         android:id="@+id/audioCockpitGroup"
                         android:layout_width="match_parent"
-                        android:layout_height="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_vertical"
+                        android:background="@drawable/bg_hero_audio_box"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:padding="10dp">
+                        android:padding="12dp">
 
-                        <FrameLayout
-                            android:layout_width="104dp"
-                            android:layout_height="76dp">
+                        <ImageView
+                            android:id="@+id/imgStageCover"
+                            android:layout_width="86dp"
+                            android:layout_height="86dp"
+                            android:contentDescription="@null"
+                            android:elevation="3dp"
+                            android:scaleType="fitCenter" />
 
-                            <com.lptube.car.ui.SpinningVinylView
-                                android:id="@+id/vinylStageView"
-                                android:layout_width="70dp"
-                                android:layout_height="70dp"
-                                android:layout_gravity="end|center_vertical" />
-
-                            <ImageView
-                                android:id="@+id/imgStageCover"
-                                android:layout_width="74dp"
-                                android:layout_height="74dp"
-                                android:layout_gravity="start|center_vertical"
-                                android:background="@drawable/bg_tactile_button"
-                                android:contentDescription="@null"
-                                android:scaleType="centerCrop" />
-                        </FrameLayout>
-
-                        <TextView
-                            android:id="@+id/txtAudioCockpitStatus"
+                        <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
+                            android:layout_marginStart="14dp"
                             android:layout_weight="1"
-                            android:ellipsize="end"
-                            android:lineSpacingExtra="2dp"
-                            android:maxLines="3"
-                            android:text="Chọn bài hát bên phải để phát ngay."
-                            android:textColor="@color/car_text_secondary"
-                            android:textSize="11sp" />
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <com.lptube.car.ui.EqualizerBarsView
+                                    android:id="@+id/stageEqView"
+                                    android:layout_width="13dp"
+                                    android:layout_height="14dp" />
+
+                                <TextView
+                                    android:id="@+id/txtAudioCockpitStatus"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="6dp"
+                                    android:layout_weight="1"
+                                    android:singleLine="true"
+                                    android:text="Sẵn sàng phát nhạc"
+                                    android:textColor="@color/car_sport_red_dark"
+                                    android:textSize="11sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/txtNowTitle"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:ellipsize="end"
+                                android:lineSpacingExtra="1dp"
+                                android:maxLines="2"
+                                android:text="Chạm bài hát bên phải để phát"
+                                android:textColor="@color/car_text_primary"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/txtNowSubtitle"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="3dp"
+                                android:ellipsize="end"
+                                android:singleLine="true"
+                                android:text="Offline USB/MP3/MP4 &amp; YouTube Trực Tuyến"
+                                android:textColor="@color/car_text_muted"
+                                android:textSize="11sp" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <ProgressBar
@@ -288,100 +340,16 @@
                         android:visibility="gone" />
                 </FrameLayout>
 
-                <!-- Track Metadata + Download + Quality -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/txtNowTitle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:singleLine="true"
-                            android:text="LPTube Car · Daylight"
-                            android:textColor="@color/car_text_primary"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/txtNowSubtitle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="1dp"
-                            android:singleLine="true"
-                            android:text="Chạm vào bài hát bên phải để phát"
-                            android:textColor="@color/car_text_secondary"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/btnDownloadCurrent"
-                        android:layout_width="wrap_content"
-                        android:layout_height="30dp"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_badge_rose"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="9dp"
-                        android:paddingEnd="9dp"
-                        android:visibility="gone">
-
-                        <ImageView
-                            android:layout_width="13dp"
-                            android:layout_height="13dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_download"
-                            android:tint="@color/car_sport_red_dark" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
-                            android:text="Tải về"
-                            android:textColor="@color/car_sport_red_dark"
-                            android:textSize="10sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/btnQualityCycle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="30dp"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_tactile_button"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:fontFamily="monospace"
-                        android:gravity="center"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp"
-                        android:text="360p"
-                        android:textColor="@color/car_text_primary"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <!-- Daylight Waveform Scrubber -->
+                <!-- Smooth Rounded Pill Progress Bar + Monospace Timestamps -->
                 <com.lptube.car.ui.WaveformSeekView
                     android:id="@+id/waveformSeekView"
                     android:layout_width="match_parent"
-                    android:layout_height="22dp"
-                    android:layout_marginTop="6dp" />
+                    android:layout_height="20dp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -390,8 +358,8 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="monospace"
                         android:text="00:00"
-                        android:textColor="@color/car_text_primary"
-                        android:textSize="10sp"
+                        android:textColor="@color/car_text_muted"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
                     <View
@@ -405,99 +373,110 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="monospace"
                         android:text="00:00"
-                        android:textColor="@color/car_text_secondary"
-                        android:textSize="10sp" />
+                        android:textColor="@color/car_text_muted"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Large Driver-Reach Tactile Controls -->
+                <!-- Large Driver-Friendly Tactile Transport (matching Demo lines 909-921: [⏮] [⏸ Tạm dừng] [⏭] [⬇]) -->
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="46dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <TextView
-                        android:id="@+id/btnRewind10"
-                        android:layout_width="0dp"
-                        android:layout_height="42dp"
-                        android:layout_weight="0.78"
-                        android:background="@drawable/bg_tactile_button"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:fontFamily="monospace"
-                        android:gravity="center"
-                        android:text="-10s"
-                        android:textColor="@color/car_text_secondary"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
                     <ImageButton
                         android:id="@+id/btnPrev"
-                        android:layout_width="0dp"
-                        android:layout_height="44dp"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_tactile_button"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="@drawable/bg_soft_slate_btn"
                         android:contentDescription="Bài trước"
+                        android:padding="13dp"
+                        android:scaleType="centerInside"
                         android:src="@drawable/ic_skip_prev"
-                        android:tint="@color/car_text_primary" />
+                        android:tint="#1E293B" />
 
-                    <ImageButton
+                    <LinearLayout
                         android:id="@+id/btnPlayPause"
                         android:layout_width="0dp"
-                        android:layout_height="46dp"
-                        android:layout_marginStart="6dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1.45"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="8dp"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
                         android:background="@drawable/bg_sport_red_button"
-                        android:contentDescription="Phát hoặc Tạm dừng"
-                        android:src="@drawable/ic_play"
-                        android:tint="@color/car_text_on_accent" />
+                        android:clickable="true"
+                        android:elevation="4dp"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp">
+
+                        <ImageView
+                            android:id="@+id/imgPlayPauseIcon"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_play"
+                            android:tint="#FFFFFF" />
+
+                        <TextView
+                            android:id="@+id/txtPlayPauseLabel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:singleLine="true"
+                            android:text="Phát nhạc"
+                            android:textColor="#FFFFFF"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
 
                     <ImageButton
                         android:id="@+id/btnNext"
-                        android:layout_width="0dp"
-                        android:layout_height="44dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_tactile_button"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="@drawable/bg_soft_slate_btn"
                         android:contentDescription="Bài tiếp"
+                        android:padding="13dp"
+                        android:scaleType="centerInside"
                         android:src="@drawable/ic_skip_next"
-                        android:tint="@color/car_text_primary" />
+                        android:tint="#1E293B" />
 
-                    <TextView
-                        android:id="@+id/btnForward10"
-                        android:layout_width="0dp"
-                        android:layout_height="42dp"
-                        android:layout_weight="0.78"
-                        android:background="@drawable/bg_tactile_button"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:fontFamily="monospace"
-                        android:gravity="center"
-                        android:text="+10s"
-                        android:textColor="@color/car_text_secondary"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
+                    <ImageButton
+                        android:id="@+id/btnDownloadCurrent"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_rose_soft_btn"
+                        android:contentDescription="Tải về bộ nhớ xe"
+                        android:padding="13dp"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_download"
+                        android:tint="@color/car_sport_red_dark"
+                        android:visibility="gone" />
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- RIGHT COLUMN (1.28 weight): Airy High-Contrast Selectable Song List Card -->
+            <!-- RIGHT (7 cols): Airy High-Contrast Selectable Track List -->
             <LinearLayout
                 android:id="@+id/browserPanel"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginStart="10dp"
-                android:layout_weight="1.28"
+                android:layout_marginStart="12dp"
+                android:layout_weight="7"
                 android:background="@drawable/bg_glass_panel"
+                android:elevation="5dp"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="14dp">
 
-                <!-- Search Bar + Submit + Voice + Folder + Open File -->
+                <!-- Top Search Pill + [📁 Thư mục] Button (matching Demo lines 928-937) -->
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="38dp"
+                    android:layout_height="40dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -509,20 +488,29 @@
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
                         android:paddingStart="10dp"
-                        android:paddingEnd="4dp">
+                        android:paddingEnd="6dp">
 
-                        <ImageView
-                            android:layout_width="15dp"
-                            android:layout_height="15dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_search"
-                            android:tint="@color/car_text_muted" />
+                        <LinearLayout
+                            android:id="@+id/btnSearchSubmit"
+                            android:layout_width="28dp"
+                            android:layout_height="28dp"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center">
+
+                            <ImageView
+                                android:layout_width="16dp"
+                                android:layout_height="16dp"
+                                android:contentDescription="Tìm kiếm"
+                                android:src="@drawable/ic_search"
+                                android:tint="#94A3B8" />
+                        </LinearLayout>
 
                         <EditText
                             android:id="@+id/editSearch"
                             android:layout_width="0dp"
                             android:layout_height="match_parent"
-                            android:layout_marginStart="6dp"
+                            android:layout_marginStart="4dp"
                             android:layout_weight="1"
                             android:background="@null"
                             android:hint="@string/search_hint_usb"
@@ -530,7 +518,7 @@
                             android:inputType="text"
                             android:singleLine="true"
                             android:textColor="@color/car_text_primary"
-                            android:textColorHint="@color/car_text_muted"
+                            android:textColorHint="#94A3B8"
                             android:textSize="12sp" />
 
                         <LinearLayout
@@ -542,86 +530,49 @@
                             android:gravity="center">
 
                             <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
+                                android:layout_width="17dp"
+                                android:layout_height="17dp"
                                 android:contentDescription="@string/voice_search"
                                 android:src="@drawable/ic_mic_voice" />
                         </LinearLayout>
                     </LinearLayout>
 
-                    <TextView
-                        android:id="@+id/btnSearchSubmit"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_sport_red_button"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
-                        android:text="Tìm"
-                        android:textColor="@color/car_text_on_accent"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
                     <LinearLayout
                         android:id="@+id/btnPickFolder"
                         android:layout_width="wrap_content"
                         android:layout_height="match_parent"
-                        android:layout_marginStart="6dp"
+                        android:layout_marginStart="8dp"
                         android:background="@drawable/bg_tactile_button"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:orientation="horizontal"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp">
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp">
 
                         <ImageView
-                            android:layout_width="14dp"
-                            android:layout_height="14dp"
+                            android:layout_width="15dp"
+                            android:layout_height="15dp"
                             android:contentDescription="@null"
                             android:src="@drawable/ic_folder_open"
-                            android:tint="@color/car_text_primary" />
+                            android:tint="#334155" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="5dp"
+                            android:layout_marginStart="6dp"
                             android:text="Thư mục"
-                            android:textColor="@color/car_text_primary"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/btnOpenFile"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_tactile_button"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingStart="9dp"
-                        android:paddingEnd="9dp">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="File"
-                            android:textColor="@color/car_text_primary"
-                            android:textSize="11sp"
+                            android:textColor="#334155"
+                            android:textSize="12sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Filter Chips (Offline Filters / YouTube 1-Tap Driving Presets) -->
+                <!-- Filter / Category Pills (matching Demo lines 940-942) -->
                 <HorizontalScrollView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:scrollbars="none">
 
                     <LinearLayout
@@ -632,29 +583,29 @@
                         <TextView
                             android:id="@+id/chipFilter1"
                             android:layout_width="wrap_content"
-                            android:layout_height="28dp"
+                            android:layout_height="30dp"
                             android:background="@drawable/bg_chip_selected"
                             android:clickable="true"
                             android:focusable="true"
                             android:gravity="center"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
                             android:text="Tất cả"
-                            android:textColor="@color/car_text_on_accent"
+                            android:textColor="#FFFFFF"
                             android:textSize="11sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/chipFilter2"
                             android:layout_width="wrap_content"
-                            android:layout_height="28dp"
+                            android:layout_height="30dp"
                             android:layout_marginStart="6dp"
                             android:background="@drawable/bg_chip_idle"
                             android:clickable="true"
                             android:focusable="true"
                             android:gravity="center"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
                             android:text="USB"
                             android:textColor="@color/car_text_secondary"
                             android:textSize="11sp"
@@ -663,15 +614,15 @@
                         <TextView
                             android:id="@+id/chipFilter3"
                             android:layout_width="wrap_content"
-                            android:layout_height="28dp"
+                            android:layout_height="30dp"
                             android:layout_marginStart="6dp"
                             android:background="@drawable/bg_chip_idle"
                             android:clickable="true"
                             android:focusable="true"
                             android:gravity="center"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
-                            android:text="Bộ nhớ xe"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
+                            android:text="Bộ nhớ"
                             android:textColor="@color/car_text_secondary"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -679,14 +630,14 @@
                         <TextView
                             android:id="@+id/chipFilter4"
                             android:layout_width="wrap_content"
-                            android:layout_height="28dp"
+                            android:layout_height="30dp"
                             android:layout_marginStart="6dp"
                             android:background="@drawable/bg_chip_idle"
                             android:clickable="true"
                             android:focusable="true"
                             android:gravity="center"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
                             android:text="Chỉ MP3"
                             android:textColor="@color/car_text_secondary"
                             android:textSize="11sp"
@@ -695,14 +646,14 @@
                         <TextView
                             android:id="@+id/chipFilter5"
                             android:layout_width="wrap_content"
-                            android:layout_height="28dp"
+                            android:layout_height="30dp"
                             android:layout_marginStart="6dp"
                             android:background="@drawable/bg_chip_idle"
                             android:clickable="true"
                             android:focusable="true"
                             android:gravity="center"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
                             android:text="Chỉ MP4"
                             android:textColor="@color/car_text_secondary"
                             android:textSize="11sp"
@@ -711,26 +662,60 @@
                         <TextView
                             android:id="@+id/chipFilter6"
                             android:layout_width="wrap_content"
-                            android:layout_height="28dp"
+                            android:layout_height="30dp"
                             android:layout_marginStart="6dp"
                             android:background="@drawable/bg_chip_idle"
                             android:clickable="true"
                             android:focusable="true"
                             android:gravity="center"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
                             android:text="Đã tải"
                             android:textColor="@color/car_text_secondary"
                             android:textSize="11sp"
                             android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/chipFilter7"
+                            android:layout_width="wrap_content"
+                            android:layout_height="30dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_chip_idle"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
+                            android:text="Kênh ĐK"
+                            android:textColor="@color/car_text_secondary"
+                            android:textSize="11sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+
+                        <TextView
+                            android:id="@+id/chipFilter8"
+                            android:layout_width="wrap_content"
+                            android:layout_height="30dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_chip_idle"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
+                            android:text="Playlist"
+                            android:textColor="@color/car_text_secondary"
+                            android:textSize="11sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
                     </LinearLayout>
                 </HorizontalScrollView>
 
-                <!-- Selectable Track List -->
+                <!-- Track List -->
                 <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:layout_weight="1">
 
                     <androidx.recyclerview.widget.RecyclerView
@@ -772,7 +757,7 @@
                             android:paddingStart="18dp"
                             android:paddingEnd="18dp"
                             android:text="Duyệt Thư Mục Bộ Nhớ Xe"
-                            android:textColor="@color/car_text_on_accent"
+                            android:textColor="#FFFFFF"
                             android:textSize="12sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -780,247 +765,163 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- BOTTOM FLOATING CARPLAY DAYLIGHT CAPSULE DOCK -->
+        <!-- BOTTOM FLOATING CARPLAY DOCK (Exact 4-button capsule from Demo Concept 1 lines 975-991!) -->
         <LinearLayout
             android:id="@+id/dockPanel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:gravity="center"
             android:orientation="horizontal">
 
-            <HorizontalScrollView
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="46dp"
                 android:background="@drawable/bg_carplay_dock"
-                android:paddingStart="6dp"
-                android:paddingTop="4dp"
-                android:paddingEnd="6dp"
-                android:paddingBottom="5dp"
-                android:scrollbars="none">
+                android:elevation="7dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp">
 
                 <LinearLayout
+                    android:id="@+id/navUsb"
                     android:layout_width="wrap_content"
                     android:layout_height="36dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:background="@drawable/bg_dock_item_active"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
 
-                    <LinearLayout
-                        android:id="@+id/navUsb"
+                    <ImageView
+                        android:id="@+id/icNavUsb"
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_usb_drive"
+                        android:tint="#FFFFFF" />
+
+                    <TextView
+                        android:id="@+id/txtNavUsb"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/bg_dock_item_active"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp">
-
-                        <ImageView
-                            android:id="@+id/icNavUsb"
-                            android:layout_width="15dp"
-                            android:layout_height="15dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_usb_drive"
-                            android:tint="@color/car_text_on_accent" />
-
-                        <TextView
-                            android:id="@+id/txtNavUsb"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="6dp"
-                            android:singleLine="true"
-                            android:text="@string/nav_usb"
-                            android:textColor="@color/car_text_on_accent"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/navYtHome"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="4dp"
-                        android:background="@drawable/bg_dock_item_idle"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp">
-
-                        <ImageView
-                            android:id="@+id/icNavYtHome"
-                            android:layout_width="15dp"
-                            android:layout_height="15dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_youtube_play"
-                            android:tint="@color/car_text_primary" />
-
-                        <TextView
-                            android:id="@+id/txtNavYtHome"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="6dp"
-                            android:singleLine="true"
-                            android:text="@string/nav_youtube"
-                            android:textColor="@color/car_text_primary"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/navYtSubs"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="4dp"
-                        android:background="@drawable/bg_dock_item_idle"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp">
-
-                        <ImageView
-                            android:id="@+id/icNavYtSubs"
-                            android:layout_width="15dp"
-                            android:layout_height="15dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_subscriptions"
-                            android:tint="@color/car_text_primary" />
-
-                        <TextView
-                            android:id="@+id/txtNavYtSubs"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="5dp"
-                            android:singleLine="true"
-                            android:text="@string/nav_subs"
-                            android:textColor="@color/car_text_primary"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/navYtPlaylists"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="4dp"
-                        android:background="@drawable/bg_dock_item_idle"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp">
-
-                        <ImageView
-                            android:id="@+id/icNavYtPlaylists"
-                            android:layout_width="15dp"
-                            android:layout_height="15dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_playlist_music"
-                            android:tint="@color/car_text_primary" />
-
-                        <TextView
-                            android:id="@+id/txtNavYtPlaylists"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="5dp"
-                            android:singleLine="true"
-                            android:text="@string/nav_playlists"
-                            android:textColor="@color/car_text_primary"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <!-- Subtle Vertical Divider -->
-                    <View
-                        android:layout_width="1dp"
-                        android:layout_height="20dp"
-                        android:layout_marginStart="8dp"
-                        android:layout_marginEnd="8dp"
-                        android:background="#CBD5E1" />
-
-                    <LinearLayout
-                        android:id="@+id/btnRescanStorage"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/bg_dock_item_idle"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="↻ Quét Nhạc"
-                            android:textColor="@color/car_sport_red_dark"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/btnGoogleAccount"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="2dp"
-                        android:background="@drawable/bg_dock_item_idle"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp">
-
-                        <ImageView
-                            android:layout_width="15dp"
-                            android:layout_height="15dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_google_qr"
-                            android:tint="@color/car_text_primary" />
-
-                        <TextView
-                            android:id="@+id/txtAccountLabel"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="5dp"
-                            android:ellipsize="end"
-                            android:maxWidth="105dp"
-                            android:singleLine="true"
-                            android:text="Google QR"
-                            android:textColor="@color/car_text_primary"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/btnThemeCycle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="2dp"
-                        android:background="@drawable/bg_dock_item_idle"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp">
-
-                        <ImageView
-                            android:layout_width="15dp"
-                            android:layout_height="15dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_palette_led"
-                            android:tint="@color/car_text_primary" />
-                    </LinearLayout>
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:singleLine="true"
+                        android:text="USB &amp; Bộ Nhớ"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
-            </HorizontalScrollView>
+
+                <LinearLayout
+                    android:id="@+id/navYtHome"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_dock_item_idle"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
+
+                    <ImageView
+                        android:id="@+id/icNavYtHome"
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_youtube_play"
+                        android:tint="#334155" />
+
+                    <TextView
+                        android:id="@+id/txtNavYtHome"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:singleLine="true"
+                        android:text="YouTube"
+                        android:textColor="#334155"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="#E2E8F0" />
+
+                <LinearLayout
+                    android:id="@+id/btnRescanStorage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:background="@drawable/bg_dock_item_idle"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp">
+
+                    <ImageView
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_refresh_scan"
+                        android:tint="#334155" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:singleLine="true"
+                        android:text="Quét Nhạc"
+                        android:textColor="#334155"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnGoogleAccount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="2dp"
+                    android:background="@drawable/bg_dock_item_idle"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp">
+
+                    <ImageView
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_google_qr"
+                        android:tint="#334155" />
+
+                    <TextView
+                        android:id="@+id/txtAccountLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:ellipsize="end"
+                        android:maxWidth="115dp"
+                        android:singleLine="true"
+                        android:text="Google QR"
+                        android:textColor="#334155"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 

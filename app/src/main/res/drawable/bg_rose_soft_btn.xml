@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Soft Rose Square Download Button (matching bg-rose-50 border-rose-200 rounded-2xl) -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#26E11D48">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="16dp" />
+            <solid android:color="#FFF1F2" />
+            <stroke
+                android:width="1dp"
+                android:color="#FECDD3" />
+        </shape>
+    </item>
+</ripple>

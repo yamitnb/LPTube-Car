@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/itemRoot"
     android:layout_width="match_parent"
-    android:layout_height="66dp"
+    android:layout_height="64dp"
     android:layout_marginBottom="6dp"
     android:background="@drawable/bg_track_item"
     android:clickable="true"
@@ -14,65 +14,47 @@
 
     <ImageView
         android:id="@+id/imgThumb"
-        android:layout_width="46dp"
-        android:layout_height="46dp"
-        android:background="@drawable/bg_pill_dark"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
         android:contentDescription="@null"
-        android:scaleType="centerCrop" />
+        android:scaleType="fitCenter" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="11dp"
+        android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/txtItemTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/txtItemBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_pill_dark"
-                android:fontFamily="monospace"
-                android:paddingStart="6dp"
-                android:paddingTop="1dp"
-                android:paddingEnd="6dp"
-                android:paddingBottom="1dp"
-                android:text="MP3"
-                android:textColor="@color/car_sport_red_dark"
-                android:textSize="9sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/txtItemTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="7dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:singleLine="true"
-                android:text="Tên bài hát"
-                android:textColor="@color/car_text_primary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-        </LinearLayout>
+            android:ellipsize="end"
+            android:singleLine="true"
+            android:text="Tên bài hát"
+            android:textColor="@color/car_text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/txtItemSubtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
+            android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:singleLine="true"
             android:text="Thông tin phụ"
-            android:textColor="@color/car_text_secondary"
+            android:textColor="@color/car_text_muted"
             android:textSize="11sp" />
     </LinearLayout>
+
+    <com.lptube.car.ui.EqualizerBarsView
+        android:id="@+id/itemEqView"
+        android:layout_width="14dp"
+        android:layout_height="15dp"
+        android:layout_marginStart="8dp"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/txtItemDuration"
@@ -81,18 +63,33 @@
         android:layout_marginStart="8dp"
         android:fontFamily="monospace"
         android:text="04:20"
-        android:textColor="@color/car_text_secondary"
+        android:textColor="@color/car_text_muted"
         android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/txtItemBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/bg_format_tag"
+        android:paddingStart="7dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="7dp"
+        android:paddingBottom="3dp"
+        android:text="MP3"
+        android:textColor="@color/car_text_secondary"
+        android:textSize="10sp"
         android:textStyle="bold" />
 
     <ImageButton
         android:id="@+id/btnItemDownload"
-        android:layout_width="38dp"
-        android:layout_height="38dp"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
         android:layout_marginStart="8dp"
-        android:background="@drawable/bg_tactile_button"
+        android:background="@drawable/bg_soft_slate_btn"
         android:contentDescription="Tải về bộ nhớ"
-        android:padding="9dp"
+        android:padding="8dp"
         android:scaleType="centerInside"
         android:src="@drawable/ic_download"
         android:tint="@color/car_text_secondary"
