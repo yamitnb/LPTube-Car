@@ -48,6 +48,7 @@ import com.lptube.car.rust.RustBridge
 import com.lptube.car.ui.AmbientGlowHelper
 import com.lptube.car.ui.DownloadChoiceDialog
 import com.lptube.car.ui.GoogleLoginDialog
+import com.lptube.car.ui.InAppFolderBrowserDialog
 import com.lptube.car.ui.MediaListAdapter
 import com.lptube.car.ui.SpinningVinylView
 import com.lptube.car.ui.ThumbnailLoader
@@ -181,6 +182,14 @@ class MainActivity : AppCompatActivity() {
         runCatching { registerReceiver(usbMountReceiver, usbFilter) }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Automatically rescan if user just returned from Android Settings after granting storage access
+        if (allLocalTracks.isEmpty() && hasStoragePermission()) {
+            refreshLocalAndUsbMedia(showToast = false)
+        }
+    }
+
     override fun onStop() {
         runCatching { unregisterReceiver(usbMountReceiver) }
         // Only detach video surface when completely stopped; background audio continues via CarPlaybackService
@@ -262,7 +271,10 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.btnGoogleAccount).setOnClickListener { openGoogleQrDialog() }
 
-        findViewById<View>(R.id.btnPickFolder).setOnClickListener { launchFolderTreePicker() }
+        findViewById<View>(R.id.btnRescanStorage).setOnClickListener {
+            triggerManualOfflineScan()
+        }
+        findViewById<View>(R.id.btnPickFolder).setOnClickListener { openInAppFolderBrowser() }
         findViewById<View>(R.id.btnOpenFile).setOnClickListener { launchExternalFilePicker() }
 
         findViewById<View>(R.id.btnThemeCycle).setOnClickListener {
@@ -473,11 +485,21 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 else -> {
-                    txtEmptyMessage.text =
-                        "Chưa thấy file nhạc trong thư mục chuẩn. Hãy bấm nút dưới để chọn thư mục chứa nhạc MP3/MP4 trên đầu xe."
-                    btnEmptyAction.text = "Chọn Thư Mục Chứa Nhạc / USB"
-                    btnEmptyAction.visibility = View.VISIBLE
-                    btnEmptyAction.setOnClickListener { launchFolderTreePicker() }
+                    val needAllFiles = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                        !Environment.isExternalStorageManager()
+                    if (needAllFiles) {
+                        txtEmptyMessage.text =
+                            "Đầu xe đang dùng Android ${Build.VERSION.RELEASE} giới hạn đọc thư mục ngoài. Hãy bấm nút dưới để bật 'Quyền đọc tất cả tệp' hoặc bấm 'Duyệt Thư Mục'."
+                        btnEmptyAction.text = "Bật Quyền Đọc Toàn Bộ File MP3/MP4"
+                        btnEmptyAction.visibility = View.VISIBLE
+                        btnEmptyAction.setOnClickListener { openSystemStoragePermissionSettings() }
+                    } else {
+                        txtEmptyMessage.text =
+                            "Chưa thấy file nhạc trong thư mục mặc định. Hãy bấm nút dưới để duyệt chọn thư mục chứa MP3/MP4 trên bộ nhớ xe hoặc USB."
+                        btnEmptyAction.text = "Duyệt Bộ Nhớ Xe & Chọn Thư Mục"
+                        btnEmptyAction.visibility = View.VISIBLE
+                        btnEmptyAction.setOnClickListener { openInAppFolderBrowser() }
+                    }
                 }
             }
         } else {
@@ -862,19 +884,72 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshLocalAndUsbMedia() {
+    private fun triggerManualOfflineScan() {
+        currentTab = NavTab.USB_LOCAL
+        localFilter = LocalFilter.ALL
+        editSearch.setText("")
+        switchTab(NavTab.USB_LOCAL)
+
+        if (!hasStoragePermission()) {
+            permissionRequestedOnce = true
+            ActivityCompat.requestPermissions(this, requiredStoragePermissions(), REQ_STORAGE_PERMS)
+        }
+        refreshLocalAndUsbMedia(showToast = true)
+    }
+
+    private fun openInAppFolderBrowser() {
+        InAppFolderBrowserDialog(
+            context = this,
+            onFolderChosenForScan = { folder ->
+                StorageScanner.saveCustomDirectoryPath(this, folder.absolutePath)
+                currentTab = NavTab.USB_LOCAL
+                localFilter = LocalFilter.ALL
+                editSearch.setText("")
+                switchTab(NavTab.USB_LOCAL)
+                refreshLocalAndUsbMedia(showToast = true)
+            },
+            onDirectFileSelected = { tapped, siblings ->
+                currentTab = NavTab.USB_LOCAL
+                localFilter = LocalFilter.ALL
+                val queue = siblings.ifEmpty { listOf(tapped) }
+                if (allLocalTracks.isEmpty()) {
+                    allLocalTracks = queue
+                }
+                switchTab(NavTab.USB_LOCAL)
+                PlaybackCoordinator.startAndPlay(this, tapped, queue)
+                refreshLocalAndUsbMedia(showToast = false)
+            },
+            onOpenSystemSafRequested = { launchFolderTreePicker() },
+            onGrantAllFilesRequested = { openSystemStoragePermissionSettings() }
+        ).show()
+    }
+
+    private fun refreshLocalAndUsbMedia(showToast: Boolean = false) {
         uiScope.launch {
+            txtUsbBadge.text = "Đang quét MP3/MP4..."
             val scanned = StorageScanner.scanAllLocalAndUsb(this@MainActivity)
             allLocalTracks = scanned
-            val usbCount = scanned.count { it.storageOrigin == StorageOrigin.USB_DRIVE }
-            txtUsbBadge.text = if (usbCount > 0) {
-                "USB đã nhận ($usbCount bài) · Tổng ${scanned.size}"
-            } else {
-                "Bộ nhớ xe: ${scanned.size} bài"
-            }
+            val mp3Count = scanned.count { it.sourceType == SourceType.LOCAL_AUDIO }
+            val mp4Count = scanned.count { it.sourceType == SourceType.LOCAL_VIDEO }
+            txtUsbBadge.text = "Offline: ${scanned.size} file ($mp3Count MP3 · $mp4Count MP4)"
             if (currentTab == NavTab.USB_LOCAL) {
                 updateFilterChipVisuals()
                 applyLocalFiltersAndDisplay()
+            }
+            if (showToast) {
+                if (scanned.isNotEmpty()) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Đã tìm thấy ${scanned.size} file ($mp3Count MP3, $mp4Count MP4). Chạm vào bài để phát!",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Chưa tìm thấy file — Hãy cấp quyền bộ nhớ hoặc chọn thư mục chứa nhạc.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }

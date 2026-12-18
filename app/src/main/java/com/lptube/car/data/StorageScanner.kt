@@ -41,9 +41,50 @@ object StorageScanner {
     )
 
     private val SKIP_DIRS = setOf(
-        "android", "lost.dir", "dcim", ".thumbnails", "thumbnails",
-        "cache", "temp", "tmp", "system", "obb", "data"
+        "android", "lost.dir", ".thumbnails", "thumbnails",
+        "cache", "temp", "tmp", "system", "obb"
     )
+
+    fun isSupportedMediaFile(file: File): Boolean {
+        val ext = file.extension.lowercase(Locale.ROOT)
+        return AUDIO_EXTS.contains(ext) || VIDEO_EXTS.contains(ext)
+    }
+
+    fun buildTrackFromFile(f: File): MediaTrack? {
+        if (!f.exists() || !f.isFile) return null
+        val ext = f.extension.lowercase(Locale.ROOT)
+        val srcType = when {
+            AUDIO_EXTS.contains(ext) -> SourceType.LOCAL_AUDIO
+            VIDEO_EXTS.contains(ext) -> SourceType.LOCAL_VIDEO
+            else -> return null
+        }
+        val canon = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
+        val origin = detectOrigin("", canon)
+        val folder = f.parentFile?.name?.let { "/$it" } ?: "/Bộ nhớ"
+        return MediaTrack(
+            id = "file_${canon.hashCode()}",
+            title = f.nameWithoutExtension,
+            subtitle = "$folder · ${formatSizeMb(f.length())}",
+            durationText = ext.uppercase(Locale.ROOT),
+            durationSec = 0L,
+            uriOrVideoId = Uri.fromFile(f).toString(),
+            sourceType = srcType,
+            storageOrigin = origin,
+            folderPath = folder
+        )
+    }
+
+    fun saveCustomDirectoryPath(context: Context, dirPath: String) {
+        val prefs = context.getSharedPreferences("lptube_folders", Context.MODE_PRIVATE)
+        val set = LinkedHashSet(prefs.getStringSet("raw_dir_paths", emptySet()) ?: emptySet())
+        set.add(dirPath)
+        prefs.edit().putStringSet("raw_dir_paths", set).apply()
+    }
+
+    private fun getSavedCustomDirectoryPaths(context: Context): Set<String> {
+        val prefs = context.getSharedPreferences("lptube_folders", Context.MODE_PRIVATE)
+        return prefs.getStringSet("raw_dir_paths", emptySet()) ?: emptySet()
+    }
 
     fun saveCustomFolderTreeUri(context: Context, treeUri: Uri) {
         val prefs = context.getSharedPreferences("lptube_folders", Context.MODE_PRIVATE)
@@ -111,7 +152,7 @@ object StorageScanner {
         result
     }
 
-    private fun discoverAllReadableStorageRoots(context: Context): List<File> {
+    fun discoverAllReadableStorageRoots(context: Context): List<File> {
         val roots = LinkedHashSet<File>()
         val seenCanonical = HashSet<String>()
 
@@ -201,6 +242,10 @@ object StorageScanner {
 
         for (known in KNOWN_STORAGE_ROOTS) {
             tryAddRoot(File(known))
+        }
+
+        for (savedPath in getSavedCustomDirectoryPaths(context)) {
+            tryAddRoot(File(savedPath))
         }
 
         return roots.toList()
@@ -314,7 +359,7 @@ object StorageScanner {
                 // Allow scanning LPTubeCar offline dir, skip Android/obb/cache system folders
                 if (SKIP_DIRS.contains(name.lowercase(Locale.ROOT))) continue
                 scanDirectoryRecursive(f, depth + 1, result, seenPaths)
-            } else if (f.isFile && f.length() > 4096) {
+            } else if (f.isFile && f.length() > 512) {
                 val ext = f.extension.lowercase(Locale.ROOT)
                 val srcType = when {
                     AUDIO_EXTS.contains(ext) -> SourceType.LOCAL_AUDIO

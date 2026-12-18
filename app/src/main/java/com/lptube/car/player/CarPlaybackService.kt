@@ -24,6 +24,8 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.lptube.car.MainActivity
@@ -472,8 +474,14 @@ class CarPlaybackService : MediaSessionService() {
                 .setMediaMetadata(metadata)
                 .build()
 
-            val localSource = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(this))
-                .createMediaSource(item)
+            val extractors = DefaultExtractorsFactory()
+                .setConstantBitrateSeekingEnabled(true)
+                .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
+
+            val localSource = ProgressiveMediaSource.Factory(
+                DefaultDataSource.Factory(this),
+                extractors
+            ).createMediaSource(item)
 
             if (autoPlay) requestCarAudioFocus()
             player.setMediaSource(localSource, startPositionMs)
