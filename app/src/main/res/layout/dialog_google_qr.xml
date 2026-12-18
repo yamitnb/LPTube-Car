@@ -65,9 +65,9 @@
             android:id="@+id/imgQrBitmap"
             android:layout_width="164dp"
             android:layout_height="164dp"
-            android:background="#FFFFFF"
+            android:background="@drawable/bg_pill_dark"
             android:contentDescription="Mã QR Google"
-            android:padding="8dp"
+            android:padding="10dp"
             android:scaleType="fitCenter" />
 
         <LinearLayout

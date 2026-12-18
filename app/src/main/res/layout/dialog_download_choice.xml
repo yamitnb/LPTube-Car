@@ -43,7 +43,8 @@
             android:layout_width="20dp"
             android:layout_height="20dp"
             android:contentDescription="@null"
-            android:src="@drawable/ic_headphones" />
+            android:src="@drawable/ic_headphones"
+            android:tint="@color/car_text_on_accent" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -56,7 +57,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Tải Nhạc M4A (Chỉ Âm Thanh)"
-                android:textColor="@color/car_text_primary"
+                android:textColor="@color/car_text_on_accent"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -87,7 +88,8 @@
             android:layout_width="20dp"
             android:layout_height="20dp"
             android:contentDescription="@null"
-            android:src="@drawable/ic_video_screen" />
+            android:src="@drawable/ic_video_screen"
+            android:tint="@color/car_text_primary" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -131,7 +133,8 @@
             android:layout_width="20dp"
             android:layout_height="20dp"
             android:contentDescription="@null"
-            android:src="@drawable/ic_video_screen" />
+            android:src="@drawable/ic_video_screen"
+            android:tint="@color/car_text_primary" />
 
         <LinearLayout
             android:layout_width="0dp"

@@ -90,6 +90,15 @@ class MainActivity : AppCompatActivity() {
 
     private var currentTab = NavTab.USB_LOCAL
     private var localFilter = LocalFilter.ALL
+    private var activeYtPresetIdx = 0
+    private val ytDrivingPresets = listOf(
+        "Tất cả" to "home",
+        "Lái xe" to "tuyển tập nhạc acoustic lofi chill lái xe đường dài",
+        "V-Pop" to "tuyển tập nhạc trẻ vpop mới nhất hay nhất",
+        "Bolero" to "liên khúc nhạc vàng bolero trữ tình lái xe",
+        "Remix" to "nonstop remix nhạc trẻ bass căng lái xe",
+        "Tin tức" to "bản tin thời sự giao thông hôm nay"
+    )
     private var allLocalTracks: List<MediaTrack> = emptyList()
     private var currentYtTracks: List<MediaTrack> = emptyList()
     private var openedPlaylistTitle: String? = null
@@ -118,10 +127,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navYtHome: View
     private lateinit var navYtSubs: View
     private lateinit var navYtPlaylists: View
+    private lateinit var icNavUsb: ImageView
+    private lateinit var txtNavUsb: TextView
+    private lateinit var icNavYtHome: ImageView
+    private lateinit var txtNavYtHome: TextView
+    private lateinit var icNavYtSubs: ImageView
+    private lateinit var txtNavYtSubs: TextView
+    private lateinit var icNavYtPlaylists: ImageView
+    private lateinit var txtNavYtPlaylists: TextView
 
     private lateinit var txtStageBadge: TextView
     private lateinit var btnModeAudio: View
     private lateinit var btnModeVideo: View
+    private lateinit var txtModeAudio: TextView
+    private lateinit var txtModeVideo: TextView
     private lateinit var playerView: PlayerView
     private lateinit var audioCockpitGroup: View
     private lateinit var vinylStageView: SpinningVinylView
@@ -254,10 +273,20 @@ class MainActivity : AppCompatActivity() {
         navYtHome = findViewById(R.id.navYtHome)
         navYtSubs = findViewById(R.id.navYtSubs)
         navYtPlaylists = findViewById(R.id.navYtPlaylists)
+        icNavUsb = findViewById(R.id.icNavUsb)
+        txtNavUsb = findViewById(R.id.txtNavUsb)
+        icNavYtHome = findViewById(R.id.icNavYtHome)
+        txtNavYtHome = findViewById(R.id.txtNavYtHome)
+        icNavYtSubs = findViewById(R.id.icNavYtSubs)
+        txtNavYtSubs = findViewById(R.id.txtNavYtSubs)
+        icNavYtPlaylists = findViewById(R.id.icNavYtPlaylists)
+        txtNavYtPlaylists = findViewById(R.id.txtNavYtPlaylists)
 
         txtStageBadge = findViewById(R.id.txtStageBadge)
         btnModeAudio = findViewById(R.id.btnModeAudio)
         btnModeVideo = findViewById(R.id.btnModeVideo)
+        txtModeAudio = findViewById(R.id.txtModeAudio)
+        txtModeVideo = findViewById(R.id.txtModeVideo)
         playerView = findViewById(R.id.playerView)
         playerView.useController = false
         audioCockpitGroup = findViewById(R.id.audioCockpitGroup)
@@ -299,6 +328,7 @@ class MainActivity : AppCompatActivity() {
         btnFsQuality = findViewById(R.id.btnFsQuality)
         btnFsZoomMode = findViewById(R.id.btnFsZoomMode)
         fsWaveformSeekView = findViewById(R.id.fsWaveformSeekView)
+        fsWaveformSeekView.setInactiveColor(0x4DFFFFFF)
         txtFsElapsed = findViewById(R.id.txtFsElapsed)
         txtFsTotal = findViewById(R.id.txtFsTotal)
         btnFsPlayPause = findViewById(R.id.btnFsPlayPause)
@@ -413,6 +443,10 @@ class MainActivity : AppCompatActivity() {
                     // Return back to Playlists overview
                     openedPlaylistTitle = null
                     loadYouTubeSection(NavTab.YT_PLAYLISTS)
+                } else if (currentTab == NavTab.YT_HOME && openedPlaylistTitle == null && idx < ytDrivingPresets.size) {
+                    activeYtPresetIdx = idx
+                    val (_, feedQuery) = ytDrivingPresets[idx]
+                    loadYouTubeSection(NavTab.YT_HOME, customFeedKind = feedQuery)
                 }
             }
         }
@@ -437,17 +471,26 @@ class MainActivity : AppCompatActivity() {
     private fun switchTab(tab: NavTab) {
         currentTab = tab
         openedPlaylistTitle = null
+        if (tab == NavTab.YT_HOME) {
+            activeYtPresetIdx = 0
+        }
 
-        val tabs = mapOf(
-            NavTab.USB_LOCAL to navUsb,
-            NavTab.YT_HOME to navYtHome,
-            NavTab.YT_SUBS to navYtSubs,
-            NavTab.YT_PLAYLISTS to navYtPlaylists
+        val onAccent = ContextCompat.getColor(this, R.color.car_text_on_accent)
+        val idleColor = ContextCompat.getColor(this, R.color.car_text_primary)
+        val dockItems = listOf(
+            Triple(NavTab.USB_LOCAL, navUsb, Pair(icNavUsb, txtNavUsb)),
+            Triple(NavTab.YT_HOME, navYtHome, Pair(icNavYtHome, txtNavYtHome)),
+            Triple(NavTab.YT_SUBS, navYtSubs, Pair(icNavYtSubs, txtNavYtSubs)),
+            Triple(NavTab.YT_PLAYLISTS, navYtPlaylists, Pair(icNavYtPlaylists, txtNavYtPlaylists))
         )
-        tabs.forEach { (k, view) ->
-            view.setBackgroundResource(
-                if (k == tab) R.drawable.bg_sport_red_button else R.drawable.bg_tactile_button
+        dockItems.forEach { (k, container, pair) ->
+            val selected = (k == tab)
+            container.setBackgroundResource(
+                if (selected) R.drawable.bg_dock_item_active else R.drawable.bg_dock_item_idle
             )
+            val fg = if (selected) onAccent else idleColor
+            pair.first.setColorFilter(fg)
+            pair.second.setTextColor(fg)
         }
 
         if (tab == NavTab.USB_LOCAL) {
@@ -483,7 +526,7 @@ class MainActivity : AppCompatActivity() {
             tv.setTextColor(
                 ContextCompat.getColor(
                     this,
-                    if (i == activeIdx) R.color.car_text_primary else R.color.car_text_secondary
+                    if (i == activeIdx) R.color.car_text_on_accent else R.color.car_text_secondary
                 )
             )
         }
@@ -568,19 +611,40 @@ class MainActivity : AppCompatActivity() {
     private fun loadYouTubeSection(tab: NavTab, customFeedKind: String? = null) {
         feedLoadJob?.cancel()
 
-        // Configure context chips for YouTube view
-        chips.forEachIndexed { index, tv ->
-            if (index == 0) {
-                tv.visibility = View.VISIBLE
-                tv.setBackgroundResource(R.drawable.bg_chip_selected)
-                tv.setTextColor(ContextCompat.getColor(this, R.color.car_text_primary))
-                tv.text = when {
-                    openedPlaylistTitle != null -> "← Quay lại Playlist ($openedPlaylistTitle)"
-                    authStatus?.signedIn == true -> "Đã đồng bộ: ${authStatus?.accountName}"
-                    else -> "Chế độ Khách (Bấm Google QR để đồng bộ kênh riêng)"
+        // Configure CarPlay Daylight chips: 1-tap driving genre presets on YouTube Home, or back/account pill
+        if (tab == NavTab.YT_HOME && openedPlaylistTitle == null) {
+            chips.forEachIndexed { index, tv ->
+                if (index < ytDrivingPresets.size) {
+                    val selected = (index == activeYtPresetIdx)
+                    tv.visibility = View.VISIBLE
+                    tv.text = ytDrivingPresets[index].first
+                    tv.setBackgroundResource(
+                        if (selected) R.drawable.bg_dock_item_active else R.drawable.bg_chip_idle
+                    )
+                    tv.setTextColor(
+                        ContextCompat.getColor(
+                            this,
+                            if (selected) R.color.car_text_on_accent else R.color.car_text_secondary
+                        )
+                    )
+                } else {
+                    tv.visibility = View.GONE
                 }
-            } else {
-                tv.visibility = View.GONE
+            }
+        } else {
+            chips.forEachIndexed { index, tv ->
+                if (index == 0) {
+                    tv.visibility = View.VISIBLE
+                    tv.setBackgroundResource(R.drawable.bg_chip_selected)
+                    tv.setTextColor(ContextCompat.getColor(this, R.color.car_text_on_accent))
+                    tv.text = when {
+                        openedPlaylistTitle != null -> "← Quay lại Playlist ($openedPlaylistTitle)"
+                        authStatus?.signedIn == true -> "Đã đồng bộ: ${authStatus?.accountName}"
+                        else -> "Chế độ Khách · Bấm Google QR ở thanh dưới"
+                    }
+                } else {
+                    tv.visibility = View.GONE
+                }
             }
         }
 
@@ -711,13 +775,17 @@ class MainActivity : AppCompatActivity() {
         progressBuffering.visibility = if (st.isBuffering) View.VISIBLE else View.GONE
         fsProgressBuffering.visibility = if (isVideoFullscreen && st.isBuffering) View.VISIBLE else View.GONE
 
-        // Mode Toggle Pills
+        // Daylight Segmented Audio/Video Switch
         btnModeAudio.setBackgroundResource(
-            if (st.audioOnly) R.drawable.bg_sport_red_button else R.drawable.bg_tactile_button
+            if (st.audioOnly) R.drawable.bg_segmented_active else android.R.color.transparent
         )
         btnModeVideo.setBackgroundResource(
-            if (!st.audioOnly) R.drawable.bg_sport_red_button else R.drawable.bg_tactile_button
+            if (!st.audioOnly) R.drawable.bg_segmented_active else android.R.color.transparent
         )
+        val activeSegColor = ContextCompat.getColor(this, R.color.car_sport_red_dark)
+        val idleSegColor = ContextCompat.getColor(this, R.color.car_text_secondary)
+        txtModeAudio.setTextColor(if (st.audioOnly) activeSegColor else idleSegColor)
+        txtModeVideo.setTextColor(if (!st.audioOnly) activeSegColor else idleSegColor)
 
         val playIconRes = if (st.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
         btnPlayPause.setImageResource(playIconRes)
@@ -947,6 +1015,10 @@ class MainActivity : AppCompatActivity() {
                         WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 } else {
                     controller.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    controller.setSystemBarsAppearance(
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    )
                 }
             }
         } else {
@@ -959,7 +1031,7 @@ class MainActivity : AppCompatActivity() {
                     View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
                     View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             } else {
-                View.SYSTEM_UI_FLAG_VISIBLE
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
             }
         }
     }
@@ -1032,7 +1104,7 @@ class MainActivity : AppCompatActivity() {
         txtAccountLabel.text = if (st.signedIn) {
             st.accountName.ifBlank { "Đã đăng nhập" }
         } else {
-            "Đăng nhập\nGoogle QR"
+            "Google QR"
         }
     }
 

@@ -100,7 +100,7 @@
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:text="Quét Thư Mục Này"
-            android:textColor="@color/car_text_primary"
+            android:textColor="@color/car_text_on_accent"
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -112,7 +112,7 @@
         android:layout_height="210dp"
         android:layout_marginTop="8dp"
         android:background="@drawable/bg_pill_dark"
-        android:divider="#1AFFFFFF"
+        android:divider="#1A0F172A"
         android:dividerHeight="1dp"
         android:padding="4dp" />
 

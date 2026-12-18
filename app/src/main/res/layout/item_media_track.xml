@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/itemRoot"
     android:layout_width="match_parent"
-    android:layout_height="68dp"
+    android:layout_height="66dp"
     android:layout_marginBottom="6dp"
     android:background="@drawable/bg_track_item"
     android:clickable="true"
@@ -14,8 +14,8 @@
 
     <ImageView
         android:id="@+id/imgThumb"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
         android:background="@drawable/bg_pill_dark"
         android:contentDescription="@null"
         android:scaleType="centerCrop" />
@@ -23,7 +23,7 @@
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="11dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -44,21 +44,21 @@
                 android:paddingEnd="6dp"
                 android:paddingBottom="1dp"
                 android:text="MP3"
-                android:textColor="@color/car_sport_red"
-                android:textSize="10sp"
+                android:textColor="@color/car_sport_red_dark"
+                android:textSize="9sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/txtItemTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="7dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:singleLine="true"
                 android:text="Tên bài hát"
                 android:textColor="@color/car_text_primary"
-                android:textSize="14sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -78,22 +78,24 @@
         android:id="@+id/txtItemDuration"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="10dp"
+        android:layout_marginStart="8dp"
         android:fontFamily="monospace"
         android:text="04:20"
         android:textColor="@color/car_text_secondary"
-        android:textSize="12sp" />
+        android:textSize="11sp"
+        android:textStyle="bold" />
 
     <ImageButton
         android:id="@+id/btnItemDownload"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
         android:layout_marginStart="8dp"
         android:background="@drawable/bg_tactile_button"
         android:contentDescription="Tải về bộ nhớ"
         android:padding="9dp"
         android:scaleType="centerInside"
         android:src="@drawable/ic_download"
+        android:tint="@color/car_text_secondary"
         android:visibility="gone" />
 
 </LinearLayout>

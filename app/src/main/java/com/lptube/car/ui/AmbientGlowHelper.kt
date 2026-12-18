@@ -8,44 +8,48 @@ import android.graphics.drawable.LayerDrawable
 import android.view.View
 
 /**
- * Generates an OLED Ambient Cockpit Glow background from any track thumbnail or theme accent
- * using pure Android GradientDrawable layers (0% GPU blur shader overhead, runs smoothly on Android 6.0).
+ * CarPlay Daylight Ambient Pearl Glow Helper:
+ * Paints a crisp daylight pearl canvas (#F2F4F8) accented with soft translucent radial halos
+ * sampled from track artwork / active car palette — 0% GPU blur shader overhead on Android 6.0+.
  */
 object AmbientGlowHelper {
 
-    private const val OBSIDIAN_BG = 0xFF080B12.toInt()
+    private const val DAYLIGHT_PEARL_BG = 0xFFF2F4F8.toInt()
+    private const val DAYLIGHT_SKY_TINT = 0xFF38BDF8.toInt()
 
     fun applyCockpitGlow(targetView: View, primaryColor: Int, secondaryAccent: Int) {
-        val base = ColorDrawable(OBSIDIAN_BG)
+        val base = ColorDrawable(DAYLIGHT_PEARL_BG)
 
-        val primaryAlpha = Color.argb(
-            68,
+        val primaryPastel = Color.argb(
+            30,
             Color.red(primaryColor),
             Color.green(primaryColor),
             Color.blue(primaryColor)
         )
         val radialLeft = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(primaryAlpha, Color.TRANSPARENT)
+            intArrayOf(primaryPastel, Color.TRANSPARENT)
         ).apply {
             gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = (targetView.width.coerceAtLeast(720) * 0.62f)
-            setGradientCenter(0.28f, 0.35f)
+            gradientRadius = (targetView.width.coerceAtLeast(720) * 0.56f)
+            setGradientCenter(0.18f, 0.24f)
         }
 
-        val secondaryAlpha = Color.argb(
-            44,
-            Color.red(secondaryAccent),
-            Color.green(secondaryAccent),
-            Color.blue(secondaryAccent)
+        // Subtle cool daylight sky halo opposite the primary accent (CarPlay Daylight signature)
+        val rightColor = if (secondaryAccent == primaryColor) DAYLIGHT_SKY_TINT else secondaryAccent
+        val secondaryPastel = Color.argb(
+            24,
+            Color.red(rightColor),
+            Color.green(rightColor),
+            Color.blue(rightColor)
         )
         val radialRight = GradientDrawable(
             GradientDrawable.Orientation.TR_BL,
-            intArrayOf(secondaryAlpha, Color.TRANSPARENT)
+            intArrayOf(secondaryPastel, Color.TRANSPARENT)
         ).apply {
             gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = (targetView.width.coerceAtLeast(720) * 0.50f)
-            setGradientCenter(0.85f, 0.18f)
+            gradientRadius = (targetView.width.coerceAtLeast(720) * 0.52f)
+            setGradientCenter(0.86f, 0.16f)
         }
 
         targetView.background = LayerDrawable(arrayOf(base, radialLeft, radialRight))
@@ -72,7 +76,6 @@ object AmbientGlowHelper {
                     val maxC = maxOf(r, g, b)
                     val minC = minOf(r, g, b)
                     val saturationWeight = ((maxC - minC) + 24).toLong()
-                    // Ignore near-black letterbox bars on YouTube 16:9 thumbnails
                     if (maxC > 32) {
                         rSum += r * saturationWeight
                         gSum += g * saturationWeight

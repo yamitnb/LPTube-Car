@@ -91,6 +91,7 @@ class MediaListAdapter(
             txtBadge.text = track.badgeLabel
             txtBadge.setTextColor(accentColor)
             txtTitle.text = track.title
+            txtTitle.setTextColor(if (isActive) accentColor else 0xFF0F172A.toInt())
             txtSubtitle.text = track.subtitle
             txtDuration.text = track.durationText
 

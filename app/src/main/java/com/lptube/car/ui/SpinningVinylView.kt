@@ -23,17 +23,17 @@ class SpinningVinylView @JvmOverloads constructor(
 
     private val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0xFF0A0D14.toInt()
+        color = 0xFF1E293B.toInt()
     }
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3f
-        color = 0x38FFFFFF
+        strokeWidth = 2.5f
+        color = 0x330F172A
     }
     private val groovePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.5f
-        color = 0x1AFFFFFF
+        color = 0x26FFFFFF
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL

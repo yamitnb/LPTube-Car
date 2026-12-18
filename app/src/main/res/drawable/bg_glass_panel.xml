@@ -1,27 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- CarPlay Daylight Frosted Pearl Card -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Outer Specular Edge -->
-    <item>
+    <!-- Subtle Soft Drop Edge -->
+    <item android:top="1dp">
         <shape android:shape="rectangle">
-            <corners android:radius="18dp" />
-            <gradient
-                android:angle="270"
-                android:startColor="@color/car_specular"
-                android:endColor="@color/car_border" />
+            <corners android:radius="20dp" />
+            <solid android:color="#160F172A" />
         </shape>
     </item>
-    <!-- Inner Obsidian Glass Surface -->
-    <item
-        android:left="1dp"
-        android:top="1dp"
-        android:right="1dp"
-        android:bottom="1dp">
+    <!-- Crisp Pearl White Surface -->
+    <item android:bottom="1.5dp">
         <shape android:shape="rectangle">
-            <corners android:radius="17dp" />
+            <corners android:radius="19dp" />
             <gradient
                 android:angle="270"
                 android:startColor="@color/car_glass_top"
                 android:endColor="@color/car_glass_bottom" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/car_border" />
         </shape>
     </item>
 </layer-list>

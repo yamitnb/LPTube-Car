@@ -34,7 +34,7 @@ class WaveformSeekView @JvmOverloads constructor(
 
     private val inactivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0x2BFFFFFF
+        color = 0x240F172A // Crisp Daylight Slate bars on white card
     }
 
     private val barRect = RectF()
@@ -45,6 +45,13 @@ class WaveformSeekView @JvmOverloads constructor(
     fun setAccentColor(color: Int) {
         if (activePaint.color != color) {
             activePaint.color = color
+            invalidate()
+        }
+    }
+
+    fun setInactiveColor(color: Int) {
+        if (inactivePaint.color != color) {
+            inactivePaint.color = color
             invalidate()
         }
     }
