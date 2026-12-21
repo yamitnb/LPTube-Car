@@ -42,6 +42,7 @@ import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lptube.car.data.CarThemePalette
+import com.lptube.car.data.CarWallpaperStyle
 import com.lptube.car.data.MediaTrack
 import com.lptube.car.data.OfflineDownloadManager
 import com.lptube.car.data.ResumeStateStore
