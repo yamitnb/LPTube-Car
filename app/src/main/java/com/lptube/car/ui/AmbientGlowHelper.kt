@@ -2,57 +2,46 @@ package com.lptube.car.ui
 
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.view.View
 
 /**
- * CarPlay Daylight Ambient Pearl Glow Helper:
- * Paints a crisp daylight pearl canvas (#F2F4F8) accented with soft translucent radial halos
- * sampled from track artwork / active car palette — 0% GPU blur shader overhead on Android 6.0+.
+ * CarPlay Daylight Ambient Aura & Artwork Color Helper:
+ * - Extracts dominant artwork color in < 0.2 ms from an 8x8 downscale.
+ * - Paints a soft, luminous tinted aura card background onto the Hero Audio Stage so the player
+ *   card harmonizes warmly with the current song's cover art & wallpaper.
  */
 object AmbientGlowHelper {
 
-    private const val DAYLIGHT_PEARL_BG = 0xFFF2F4F8.toInt()
-    private const val DAYLIGHT_SKY_TINT = 0xFF38BDF8.toInt()
-
-    fun applyCockpitGlow(targetView: View, primaryColor: Int, secondaryAccent: Int) {
-        val base = ColorDrawable(DAYLIGHT_PEARL_BG)
-
-        val primaryPastel = Color.argb(
-            30,
+    fun applyHeroCardAura(targetView: View, primaryColor: Int, secondaryColor: Int) {
+        val density = targetView.resources.displayMetrics.density
+        val startWash = blendOntoWhite(primaryColor, 0.14f)
+        val midWash = blendOntoWhite(primaryColor, 0.05f)
+        val endWash = blendOntoWhite(secondaryColor, 0.11f)
+        val strokeTint = Color.argb(
+            52,
             Color.red(primaryColor),
             Color.green(primaryColor),
             Color.blue(primaryColor)
         )
-        val radialLeft = GradientDrawable(
+
+        val bg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(primaryPastel, Color.TRANSPARENT)
+            intArrayOf(startWash, midWash, endWash)
         ).apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = (targetView.width.coerceAtLeast(720) * 0.56f)
-            setGradientCenter(0.18f, 0.24f)
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 18f * density
+            setStroke((1.1f * density).toInt().coerceAtLeast(1), strokeTint)
         }
+        targetView.background = bg
+    }
 
-        // Subtle cool daylight sky halo opposite the primary accent (CarPlay Daylight signature)
-        val rightColor = if (secondaryAccent == primaryColor) DAYLIGHT_SKY_TINT else secondaryAccent
-        val secondaryPastel = Color.argb(
-            24,
-            Color.red(rightColor),
-            Color.green(rightColor),
-            Color.blue(rightColor)
-        )
-        val radialRight = GradientDrawable(
-            GradientDrawable.Orientation.TR_BL,
-            intArrayOf(secondaryPastel, Color.TRANSPARENT)
-        ).apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = (targetView.width.coerceAtLeast(720) * 0.52f)
-            setGradientCenter(0.86f, 0.16f)
-        }
-
-        targetView.background = LayerDrawable(arrayOf(base, radialLeft, radialRight))
+    private fun blendOntoWhite(color: Int, alphaFraction: Float): Int {
+        val a = alphaFraction.coerceIn(0f, 1f)
+        val r = (255f * (1f - a) + Color.red(color) * a).toInt().coerceIn(0, 255)
+        val g = (255f * (1f - a) + Color.green(color) * a).toInt().coerceIn(0, 255)
+        val b = (255f * (1f - a) + Color.blue(color) * a).toInt().coerceIn(0, 255)
+        return Color.argb(232, r, g, b)
     }
 
     /**

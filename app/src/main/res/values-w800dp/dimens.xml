@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wide Horizontal Balance (>= 800dp wide, including Ultra-Wide 1920x720@320dpi = 960x360dp): keeps Demo 1's iconic 5:7 proportion -->
+<resources>
+    <integer name="stage_weight">5</integer>
+    <integer name="browser_weight">7</integer>
+</resources>

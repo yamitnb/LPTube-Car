@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -53,11 +54,13 @@ import com.lptube.car.player.PlaybackUiState
 import com.lptube.car.rust.GoogleAuthStatus
 import com.lptube.car.rust.RustBridge
 import com.lptube.car.ui.AmbientGlowHelper
+import com.lptube.car.ui.CarBackdropView
 import com.lptube.car.ui.DownloadChoiceDialog
 import com.lptube.car.ui.EqualizerBarsView
 import com.lptube.car.ui.GoogleLoginDialog
 import com.lptube.car.ui.InAppFolderBrowserDialog
 import com.lptube.car.ui.MediaListAdapter
+import com.lptube.car.ui.SpectrumVisualizerView
 import com.lptube.car.ui.ThumbnailLoader
 import com.lptube.car.ui.WaveformSeekView
 import kotlinx.coroutines.CoroutineScope
@@ -111,17 +114,24 @@ class MainActivity : AppCompatActivity() {
     private var fsAutoHideJob: Job? = null
     private var fsZoomBadgeJob: Job? = null
     private var lastLoadedStageTrackId: String? = null
+    private var lastDominantArtColor: Int? = null
     private var permissionRequestedOnce = false
+    private var suppressSearchTextWatcher = false
 
     // UI References
+    private lateinit var carBackdropView: CarBackdropView
     private lateinit var rootAmbient: View
     private lateinit var dockPanel: View
     private lateinit var browserPanel: View
+    private lateinit var stageAlertStrip: View
     private lateinit var txtAppBrand: TextView
     private lateinit var txtDuckAlert: TextView
     private lateinit var txtDownloadHud: TextView
     private lateinit var txtCodecHud: TextView
     private lateinit var txtAccountLabel: TextView
+    private lateinit var btnWallpaper: View
+    private lateinit var icWallpaper: ImageView
+    private lateinit var txtWallpaperLabel: TextView
 
     private lateinit var navUsb: View
     private lateinit var navYtHome: View
@@ -139,6 +149,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerView: PlayerView
     private lateinit var audioCockpitGroup: View
     private lateinit var stageEqView: EqualizerBarsView
+    private lateinit var stageSpectrumView: SpectrumVisualizerView
     private lateinit var imgStageCover: ImageView
     private lateinit var txtAudioCockpitStatus: TextView
     private lateinit var progressBuffering: ProgressBar
@@ -254,15 +265,90 @@ class MainActivity : AppCompatActivity() {
     }
 
     @OptIn(UnstableApi::class)
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Re-inflate the exact responsive layout (layout-w520dp-land vs portrait/split-screen)
+        // with ZERO playback interruption when rotating or toggling 50/50 split-screen!
+        val savedSearch = editSearch.text?.toString().orEmpty()
+        val savedItems = adapter.currentItems()
+        val savedEmptyMsg = txtEmptyMessage.text?.toString().orEmpty()
+        val savedEmptyVisible = emptyStateGroup.visibility == View.VISIBLE
+        val savedEmptyBtnVisible = btnEmptyAction.visibility == View.VISIBLE
+        val savedEmptyBtnText = btnEmptyAction.text?.toString().orEmpty()
+
+        playerView.player = null
+        fullscreenPlayerView.player = null
+
+        setContentView(R.layout.activity_main)
+        bindViews()
+        setupInteractions()
+        applyActiveCarTheme()
+
+        suppressSearchTextWatcher = true
+        editSearch.setText(savedSearch)
+        editSearch.setSelection(savedSearch.length)
+        suppressSearchTextWatcher = false
+
+        txtNavUsb.text = if (allLocalTracks.isNotEmpty()) {
+            "USB & Bộ Nhớ (${allLocalTracks.size})"
+        } else {
+            "USB & Bộ Nhớ"
+        }
+        updateDockSelectionVisuals()
+        if (currentTab == NavTab.USB_LOCAL) {
+            editSearch.setHint(R.string.search_hint_usb)
+            updateFilterChipVisuals()
+        } else {
+            editSearch.setHint(R.string.search_hint_yt)
+            updateYouTubeChipVisuals()
+        }
+
+        adapter.submitList(savedItems)
+        if (savedEmptyVisible && savedItems.isEmpty()) {
+            recyclerTracks.visibility = View.GONE
+            emptyStateGroup.visibility = View.VISIBLE
+            txtEmptyMessage.text = savedEmptyMsg
+            btnEmptyAction.text = savedEmptyBtnText
+            btnEmptyAction.visibility = if (savedEmptyBtnVisible) View.VISIBLE else View.GONE
+        } else {
+            emptyStateGroup.visibility = View.GONE
+            recyclerTracks.visibility = View.VISIBLE
+        }
+
+        authStatus?.let { updateAccountButtonText(it) }
+        val dl = OfflineDownloadManager.state.value
+        txtDownloadHud.visibility = if (dl.isDownloading) View.VISIBLE else View.GONE
+        if (dl.isDownloading) txtDownloadHud.text = dl.statusBadge
+        updateStageAlertStripVisibility()
+
+        lastLoadedStageTrackId = null
+        if (isVideoFullscreen) {
+            fullscreenVideoOverlay.visibility = View.VISIBLE
+            fullscreenPlayerView.player = PlaybackCoordinator.exoPlayer
+            applyVideoZoomTransform(showBadge = false)
+            setImmersiveSystemBars(true)
+        } else {
+            fullscreenVideoOverlay.visibility = View.GONE
+            playerView.player = PlaybackCoordinator.exoPlayer
+        }
+        renderPlaybackUi(PlaybackCoordinator.state.value)
+    }
+
+    @OptIn(UnstableApi::class)
     private fun bindViews() {
+        carBackdropView = findViewById(R.id.carBackdropView)
         rootAmbient = findViewById(R.id.rootAmbientContainer)
         dockPanel = findViewById(R.id.dockPanel)
         browserPanel = findViewById(R.id.browserPanel)
+        stageAlertStrip = findViewById(R.id.stageAlertStrip)
         txtAppBrand = findViewById(R.id.txtAppBrand)
         txtDuckAlert = findViewById(R.id.txtDuckAlert)
         txtDownloadHud = findViewById(R.id.txtDownloadHud)
         txtCodecHud = findViewById(R.id.txtCodecHud)
         txtAccountLabel = findViewById(R.id.txtAccountLabel)
+        btnWallpaper = findViewById(R.id.btnWallpaper)
+        icWallpaper = findViewById(R.id.icWallpaper)
+        txtWallpaperLabel = findViewById(R.id.txtWallpaperLabel)
 
         navUsb = findViewById(R.id.navUsb)
         navYtHome = findViewById(R.id.navYtHome)
@@ -282,6 +368,7 @@ class MainActivity : AppCompatActivity() {
         playerView.useController = false
         audioCockpitGroup = findViewById(R.id.audioCockpitGroup)
         stageEqView = findViewById(R.id.stageEqView)
+        stageSpectrumView = findViewById(R.id.stageSpectrumView)
         imgStageCover = findViewById(R.id.imgStageCover)
         ThumbnailLoader.loadInto(
             imgStageCover,
@@ -347,6 +434,49 @@ class MainActivity : AppCompatActivity() {
         )
         recyclerTracks.layoutManager = LinearLayoutManager(this)
         recyclerTracks.adapter = adapter
+
+        rootAmbient.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            applyRuntimeResponsiveGuard(v.width, v.height)
+        }
+        rootAmbient.post {
+            applyRuntimeResponsiveGuard(rootAmbient.width, rootAmbient.height)
+        }
+    }
+
+    private fun applyRuntimeResponsiveGuard(widthPx: Int, heightPx: Int) {
+        if (widthPx <= 0 || heightPx <= 0) return
+        val density = resources.displayMetrics.density
+        val wDp = widthPx / density
+        val hDp = heightPx / density
+        val isTwoColumn = wDp >= 520f && wDp > hDp
+
+        // Show live musical spectrum ribbon whenever vertical space allows, and auto-hide on
+        // ultra-short car head units (< 395dp usable height) so track info & controls never clip.
+        val showSpectrum = if (isTwoColumn) hDp >= 395f else hDp >= 640f
+        val targetSpecVis = if (showSpectrum) View.VISIBLE else View.GONE
+        if (stageSpectrumView.visibility != targetSpecVis) {
+            stageSpectrumView.visibility = targetSpecVis
+        }
+
+        // On compact widths (< 580dp), keep Wallpaper button crisp icon-only so the dock fits comfortably.
+        val showWallpaperText = wDp >= 580f
+        val targetWpLabelVis = if (showWallpaperText) View.VISIBLE else View.GONE
+        if (txtWallpaperLabel.visibility != targetWpLabelVis) {
+            txtWallpaperLabel.visibility = targetWpLabelVis
+        }
+
+        // On ultra-narrow 2-column screens (e.g. 800x480@240dpi = 533dp wide), show crisp icon-only
+        // Play/Pause so buttons never truncate text when the Download button is also visible.
+        val showPlayLabel = !isTwoColumn || wDp >= 590f
+        val targetPlayLabelVis = if (showPlayLabel) View.VISIBLE else View.GONE
+        if (txtPlayPauseLabel.visibility != targetPlayLabelVis) {
+            txtPlayPauseLabel.visibility = targetPlayLabelVis
+        }
+    }
+
+    private fun updateStageAlertStripVisibility() {
+        val anyVisible = txtDownloadHud.visibility == View.VISIBLE || txtDuckAlert.visibility == View.VISIBLE
+        stageAlertStrip.visibility = if (anyVisible) View.VISIBLE else View.GONE
     }
 
     private fun setupInteractions() {
@@ -354,6 +484,12 @@ class MainActivity : AppCompatActivity() {
         navYtHome.setOnClickListener { switchTab(NavTab.YT_HOME) }
 
         findViewById<View>(R.id.btnGoogleAccount).setOnClickListener { openGoogleQrDialog() }
+        btnWallpaper.setOnClickListener {
+            val nextWp = stateStore.wallpaperStyle.next()
+            stateStore.wallpaperStyle = nextWp
+            applyActiveCarTheme()
+            Toast.makeText(this, "Hình nền: ${nextWp.displayName}", Toast.LENGTH_SHORT).show()
+        }
 
         findViewById<View>(R.id.btnRescanStorage).setOnClickListener {
             triggerManualOfflineScan()
@@ -429,7 +565,7 @@ class MainActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
-                if (currentTab == NavTab.USB_LOCAL) {
+                if (!suppressSearchTextWatcher && currentTab == NavTab.USB_LOCAL) {
                     applyLocalFiltersAndDisplay()
                 }
             }
@@ -473,27 +609,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyActiveCarTheme() {
         val palette = stateStore.themePalette
+        val wallpaper = stateStore.wallpaperStyle
         waveformSeekView.setAccentColor(palette.accentColor)
         fsWaveformSeekView.setAccentColor(palette.accentColor)
         stageEqView.setBarColor(palette.accentColor)
+        stageSpectrumView.setPaletteColors(palette.accentColor, wallpaper.orbSecondary)
+        icWallpaper.setColorFilter(wallpaper.orbPrimary)
         adapter.setAccentColor(palette.accentColor)
-        rootAmbient.post {
-            AmbientGlowHelper.applyCockpitGlow(
-                rootAmbient,
-                palette.accentColor,
-                palette.accentDarkColor
-            )
+        carBackdropView.setWallpaperStyle(wallpaper)
+        val heroTint = lastDominantArtColor ?: wallpaper.orbPrimary
+        if (lastDominantArtColor != null) {
+            carBackdropView.setDynamicArtworkTint(heroTint)
         }
+        AmbientGlowHelper.applyHeroCardAura(audioCockpitGroup, heroTint, wallpaper.orbSecondary)
     }
 
-    private fun switchTab(tab: NavTab) {
-        currentTab = tab
-        openedPlaylistTitle = null
-        if (tab == NavTab.YT_HOME) {
-            activeYtPresetIdx = 0
-        }
-
-        val isOfflineTab = (tab == NavTab.USB_LOCAL)
+    private fun updateDockSelectionVisuals() {
+        val isOfflineTab = (currentTab == NavTab.USB_LOCAL)
         navUsb.setBackgroundResource(
             if (isOfflineTab) R.drawable.bg_dock_item_active else R.drawable.bg_dock_item_idle
         )
@@ -506,6 +638,17 @@ class MainActivity : AppCompatActivity() {
         txtNavUsb.setTextColor(if (isOfflineTab) activeDockFg else idleDockFg)
         icNavYtHome.setColorFilter(if (!isOfflineTab) activeDockFg else idleDockFg)
         txtNavYtHome.setTextColor(if (!isOfflineTab) activeDockFg else idleDockFg)
+    }
+
+    private fun switchTab(tab: NavTab) {
+        currentTab = tab
+        openedPlaylistTitle = null
+        if (tab == NavTab.YT_HOME) {
+            activeYtPresetIdx = 0
+        }
+
+        val isOfflineTab = (tab == NavTab.USB_LOCAL)
+        updateDockSelectionVisuals()
 
         if (isOfflineTab) {
             editSearch.setHint(R.string.search_hint_usb)
@@ -624,10 +767,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadYouTubeSection(tab: NavTab, customFeedKind: String? = null) {
-        feedLoadJob?.cancel()
-
-        // Configure CarPlay Daylight chips: Rose-600 selected pill on YouTube categories (exact match to Demo Concept 1!)
+    private fun updateYouTubeChipVisuals() {
         if (openedPlaylistTitle == null) {
             chips.forEachIndexed { index, tv ->
                 if (index < ytDrivingPresets.size) {
@@ -657,6 +797,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun loadYouTubeSection(tab: NavTab, customFeedKind: String? = null) {
+        feedLoadJob?.cancel()
+        updateYouTubeChipVisuals()
 
         val signedIn = authStatus?.signedIn == true
         if ((tab == NavTab.YT_SUBS || tab == NavTab.YT_PLAYLISTS) && !signedIn && customFeedKind == null) {
@@ -782,6 +927,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         txtDuckAlert.visibility = if (st.isDuckedByNav) View.VISIBLE else View.GONE
+        updateStageAlertStripVisibility()
         progressBuffering.visibility = if (st.isBuffering) View.VISIBLE else View.GONE
         fsProgressBuffering.visibility = if (isVideoFullscreen && st.isBuffering) View.VISIBLE else View.GONE
 
@@ -823,6 +969,7 @@ class MainActivity : AppCompatActivity() {
             playerView.visibility = if (showVideoSurface && !isVideoFullscreen) View.VISIBLE else View.GONE
             audioCockpitGroup.visibility = if (showVideoSurface) View.GONE else View.VISIBLE
             stageEqView.setAnimating(st.isPlaying && !showVideoSurface)
+            stageSpectrumView.setAnimating(st.isPlaying && !showVideoSurface)
 
             txtAudioCockpitStatus.text = st.errorMessage ?: when {
                 st.isBuffering -> "Đang kết nối · ${st.qualityLabel}"
@@ -833,13 +980,18 @@ class MainActivity : AppCompatActivity() {
             if (lastLoadedStageTrackId != track.id) {
                 lastLoadedStageTrackId = track.id
                 val palette = stateStore.themePalette
+                val wallpaper = stateStore.wallpaperStyle
                 ThumbnailLoader.loadInto(imgStageCover, track) { bmp ->
                     val dominant = AmbientGlowHelper.extractDominantColor(bmp, palette.accentColor)
-                    AmbientGlowHelper.applyCockpitGlow(rootAmbient, dominant, palette.accentColor)
+                    lastDominantArtColor = dominant
+                    carBackdropView.setDynamicArtworkTint(dominant)
+                    AmbientGlowHelper.applyHeroCardAura(audioCockpitGroup, dominant, wallpaper.orbSecondary)
+                    stageSpectrumView.setPaletteColors(dominant, wallpaper.orbSecondary)
                 }
             }
         } else {
             stageEqView.setAnimating(false)
+            stageSpectrumView.setAnimating(false)
         }
 
         val elapsedText = StorageScanner.formatDurationMs(st.positionMs)
@@ -1149,6 +1301,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     txtDownloadHud.visibility = View.GONE
                 }
+                updateStageAlertStripVisibility()
                 if (dl.lastCompletedMessage != null && dl.lastCompletedMessage != lastShownCompletion) {
                     lastShownCompletion = dl.lastCompletedMessage
                     Toast.makeText(this@MainActivity, dl.lastCompletedMessage, Toast.LENGTH_LONG).show()

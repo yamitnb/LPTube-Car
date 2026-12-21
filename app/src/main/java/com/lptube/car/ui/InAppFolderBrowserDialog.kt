@@ -58,11 +58,17 @@ class InAppFolderBrowserDialog(
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(R.layout.dialog_folder_browser)
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        DialogResponsiveHelper.applyResponsiveWindow(window, context, maxWidthDp = 560)
 
         txtCurrentPath = findViewById(R.id.txtCurrentFolderPath)
         txtFolderHint = findViewById(R.id.txtFolderHint)
         listEntries = findViewById(R.id.listFolderEntries)
         volumeContainer = findViewById(R.id.volumeChipsContainer)
+
+        val dm = context.resources.displayMetrics
+        val listHeightPx = (dm.heightPixels * 0.42f).toInt()
+            .coerceIn((110 * dm.density).toInt(), (290 * dm.density).toInt())
+        listEntries.layoutParams = listEntries.layoutParams.apply { height = listHeightPx }
 
         findViewById<View>(R.id.btnCloseFolderBrowser).setOnClickListener { dismiss() }
         findViewById<View>(R.id.btnSystemSafFallback).setOnClickListener {

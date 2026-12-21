@@ -24,6 +24,7 @@ class DownloadChoiceDialog(
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(R.layout.dialog_download_choice)
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        DialogResponsiveHelper.applyResponsiveWindow(window, context, maxWidthDp = 480)
 
         findViewById<TextView>(R.id.txtDlTrackTitle).text = track.title
 

@@ -45,8 +45,22 @@ class GoogleLoginDialog(
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(R.layout.dialog_google_qr)
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        DialogResponsiveHelper.applyResponsiveWindow(window, context, maxWidthDp = 540)
 
         groupQrFlow = findViewById(R.id.groupQrFlow)
+        val qrFlowLinear = groupQrFlow as? android.widget.LinearLayout
+        val qrDetails = findViewById<View>(R.id.groupQrDetails)
+        if (qrFlowLinear != null && DialogResponsiveHelper.screenWidthDp(context) < 460f) {
+            qrFlowLinear.orientation = android.widget.LinearLayout.VERTICAL
+            val lp = qrDetails.layoutParams as? android.widget.LinearLayout.LayoutParams
+            if (lp != null) {
+                lp.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                lp.weight = 0f
+                lp.marginStart = 0
+                lp.topMargin = (12 * context.resources.displayMetrics.density).toInt()
+                qrDetails.layoutParams = lp
+            }
+        }
         groupSignedIn = findViewById(R.id.groupSignedIn)
         imgQrBitmap = findViewById(R.id.imgQrBitmap)
         txtVerifyUrl = findViewById(R.id.txtVerifyUrl)

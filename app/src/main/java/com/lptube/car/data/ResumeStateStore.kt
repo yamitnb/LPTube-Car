@@ -38,6 +38,72 @@ enum class CarThemePalette(
     }
 }
 
+/**
+ * Built-in Bright CarPlay Scenic Mesh Wallpapers so the automotive display always looks
+ * luminous, dimensional, and engaging across every driving condition.
+ */
+enum class CarWallpaperStyle(
+    val key: String,
+    val displayName: String,
+    val bgStart: Int,
+    val bgMid: Int,
+    val bgEnd: Int,
+    val orbPrimary: Int,
+    val orbSecondary: Int,
+    val orbAccent: Int
+) {
+    SPORT_DAWN(
+        key = "sport_dawn",
+        displayName = "Bình Minh Sport Red",
+        bgStart = 0xFFFFF1F4.toInt(),
+        bgMid = 0xFFEDF2FA.toInt(),
+        bgEnd = 0xFFE6EEFA.toInt(),
+        orbPrimary = 0xFFF43F5E.toInt(),
+        orbSecondary = 0xFF38BDF8.toInt(),
+        orbAccent = 0xFFFB923C.toInt()
+    ),
+    OCEAN_CARPLAY(
+        key = "ocean_carplay",
+        displayName = "Đại Dương CarPlay",
+        bgStart = 0xFFE6F4FF.toInt(),
+        bgMid = 0xFFEBF5FF.toInt(),
+        bgEnd = 0xFFE4E9FA.toInt(),
+        orbPrimary = 0xFF0EA5E9.toInt(),
+        orbSecondary = 0xFF6366F1.toInt(),
+        orbAccent = 0xFF2DD4BF.toInt()
+    ),
+    SUNSET_GT(
+        key = "sunset_gt",
+        displayName = "Hoàng Hôn GT",
+        bgStart = 0xFFFFF3E6.toInt(),
+        bgMid = 0xFFFCEEF5.toInt(),
+        bgEnd = 0xFFEDE9FE.toInt(),
+        orbPrimary = 0xFFF97316.toInt(),
+        orbSecondary = 0xFFEC4899.toInt(),
+        orbAccent = 0xFF8B5CF6.toInt()
+    ),
+    AURORA_MINT(
+        key = "aurora_mint",
+        displayName = "Cực Quang Bạc Hà",
+        bgStart = 0xFFE6FAF5.toInt(),
+        bgMid = 0xFFECF6FB.toInt(),
+        bgEnd = 0xFFEDF0FA.toInt(),
+        orbPrimary = 0xFF10B981.toInt(),
+        orbSecondary = 0xFF0EA5E9.toInt(),
+        orbAccent = 0xFFA855F7.toInt()
+    );
+
+    fun next(): CarWallpaperStyle {
+        val list = entries
+        return list[(ordinal + 1) % list.size]
+    }
+
+    companion object {
+        fun fromKey(key: String?): CarWallpaperStyle =
+            entries.firstOrNull { it.key == key } ?: SPORT_DAWN
+    }
+}
+
 class ResumeStateStore(context: Context) {
     private val prefs = context.getSharedPreferences("lptube_car_state", Context.MODE_PRIVATE)
 
@@ -56,6 +122,10 @@ class ResumeStateStore(context: Context) {
     var themePalette: CarThemePalette
         get() = CarThemePalette.fromKey(prefs.getString("car_theme", CarThemePalette.SPORT_RED.key))
         set(value) = prefs.edit().putString("car_theme", value.key).apply()
+
+    var wallpaperStyle: CarWallpaperStyle
+        get() = CarWallpaperStyle.fromKey(prefs.getString("car_wallpaper", CarWallpaperStyle.SPORT_DAWN.key))
+        set(value) = prefs.edit().putString("car_wallpaper", value.key).apply()
 
     fun savePlaybackSnapshot(queue: List<MediaTrack>, currentIndex: Int, positionMs: Long) {
         val arr = JSONArray()

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="540dp"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_glass_panel"
     android:orientation="vertical"
@@ -16,8 +16,9 @@
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
             android:layout_weight="1"
-            android:text="Duyệt Bộ Nhớ Xe &amp; USB (Chọn Thư Mục / File MP3, MP4)"
+            android:text="Duyệt Bộ Nhớ Xe &amp; USB (MP3, MP4)"
             android:textColor="@color/car_text_primary"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -55,7 +56,7 @@
     <!-- Current Path + Up Button + Select Current Folder -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="34dp"
         android:layout_marginTop="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
@@ -68,8 +69,8 @@
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
             android:text="↑ Lên"
             android:textColor="@color/car_text_primary"
             android:textSize="11sp"
@@ -79,11 +80,12 @@
             android:id="@+id/txtCurrentFolderPath"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="8dp"
+            android:layout_marginStart="6dp"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:ellipsize="start"
             android:fontFamily="monospace"
+            android:minWidth="0dp"
             android:singleLine="true"
             android:text="/storage/emulated/0"
             android:textColor="@color/car_text_secondary"
@@ -97,19 +99,20 @@
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:text="Quét Thư Mục Này"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:singleLine="true"
+            android:text="Quét Thư Mục"
             android:textColor="@color/car_text_on_accent"
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Directory Entries List -->
+    <!-- Directory Entries List (height dynamically adapted to screen height in Kotlin!) -->
     <ListView
         android:id="@+id/listFolderEntries"
         android:layout_width="match_parent"
-        android:layout_height="210dp"
+        android:layout_height="180dp"
         android:layout_marginTop="8dp"
         android:background="@drawable/bg_pill_dark"
         android:divider="#1A0F172A"
@@ -128,7 +131,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Chạm vào thư mục để mở, hoặc chạm trực tiếp file MP3/MP4 để phát ngay."
+            android:text="Chạm vào thư mục để mở, hoặc chạm file MP3/MP4 để phát ngay."
             android:textColor="@color/car_text_secondary"
             android:textSize="10sp" />
 
@@ -143,6 +146,7 @@
             android:gravity="center"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
+            android:singleLine="true"
             android:text="Trình chọn Hệ thống"
             android:textColor="@color/car_text_primary"
             android:textSize="10sp" />

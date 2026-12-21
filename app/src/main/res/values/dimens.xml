@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tier 1 (Default Compact-Safe): Guarantees zero clipping on 533x320dp, 640x360dp (1280x720@320dpi), 682x400dp (1024x600@240dpi), 320dp phones & split-screen -->
+<resources>
+    <integer name="stage_weight">46</integer>
+    <integer name="browser_weight">54</integer>
+
+    <dimen name="root_padding">8dp</dimen>
+    <dimen name="panel_gap">8dp</dimen>
+    <dimen name="card_padding">10dp</dimen>
+    <dimen name="card_corner_radius">18dp</dimen>
+
+    <!-- Left Hero Stage -->
+    <dimen name="stage_header_height">28dp</dimen>
+    <dimen name="stage_segment_height">26dp</dimen>
+    <dimen name="stage_frame_margin_v">6dp</dimen>
+    <dimen name="hero_box_padding">10dp</dimen>
+    <dimen name="stage_cover_size">62dp</dimen>
+    <dimen name="stage_cover_gap">10dp</dimen>
+    <dimen name="stage_title_size">13sp</dimen>
+    <dimen name="stage_subtitle_size">11sp</dimen>
+    <dimen name="stage_status_size">10sp</dimen>
+    <dimen name="stage_spectrum_height">20dp</dimen>
+    <dimen name="seekbar_height">18dp</dimen>
+    <dimen name="transport_btn_size">40dp</dimen>
+    <dimen name="transport_btn_pad">11dp</dimen>
+    <dimen name="transport_margin_top">6dp</dimen>
+    <dimen name="transport_label_size">12sp</dimen>
+
+    <!-- Right Track List -->
+    <dimen name="search_bar_height">36dp</dimen>
+    <dimen name="chip_height">28dp</dimen>
+    <dimen name="chip_pad_h">11dp</dimen>
+    <dimen name="section_gap">8dp</dimen>
+    <dimen name="track_item_height">58dp</dimen>
+    <dimen name="track_thumb_size">40dp</dimen>
+    <dimen name="track_title_size">13sp</dimen>
+    <dimen name="track_subtitle_size">11sp</dimen>
+
+    <!-- Floating CarPlay Dock -->
+    <dimen name="dock_margin_top">6dp</dimen>
+    <dimen name="dock_capsule_height">40dp</dimen>
+    <dimen name="dock_item_height">32dp</dimen>
+    <dimen name="dock_item_pad_h">10dp</dimen>
+    <dimen name="dock_text_size">11sp</dimen>
+    <dimen name="dock_icon_size">14dp</dimen>
+
+    <!-- Portrait / Split-Screen specific -->
+    <dimen name="portrait_cover_size">52dp</dimen>
+    <dimen name="portrait_video_height">124dp</dimen>
+</resources>

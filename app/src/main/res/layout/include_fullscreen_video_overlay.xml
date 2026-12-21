@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- True 100% Edge-to-Edge Fullscreen Video Theater Overlay (Always Cinema Dark HUD) -->
+<!-- True 100% Edge-to-Edge Fullscreen Video Theater Overlay (Responsive from 320dp phone to 2K 1333dp car displays) -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/fullscreenVideoOverlay"
@@ -30,7 +30,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal|top"
-        android:layout_marginTop="62dp"
+        android:layout_marginTop="58dp"
         android:background="#CC080B12"
         android:fontFamily="monospace"
         android:paddingStart="14dp"
@@ -39,7 +39,7 @@
         android:paddingBottom="6dp"
         android:text="Zoom 1.0x · Vừa khung"
         android:textColor="#FFFFFF"
-        android:textSize="13sp"
+        android:textSize="12.5sp"
         android:textStyle="bold"
         android:visibility="gone" />
 
@@ -49,17 +49,18 @@
         android:layout_height="match_parent"
         android:visibility="visible">
 
+        <!-- Top Cinema Bar (never clips buttons even on 320dp narrow screens) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="top"
-            android:background="#B805070C"
+            android:background="#BD05070C"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="14dp"
-            android:paddingTop="10dp"
-            android:paddingEnd="14dp"
-            android:paddingBottom="10dp">
+            android:paddingStart="12dp"
+            android:paddingTop="9dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="9dp">
 
             <TextView
                 android:id="@+id/txtFsTitle"
@@ -67,83 +68,87 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
+                android:minWidth="0dp"
                 android:singleLine="true"
                 android:text="LPTube Car Video"
                 android:textColor="#FFFFFF"
-                android:textSize="15sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnFsQuality"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginStart="8dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="6dp"
                 android:background="@drawable/bg_fs_tactile_button"
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="monospace"
                 android:gravity="center"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:singleLine="true"
                 android:text="360p"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnFsZoomMode"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginStart="8dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="6dp"
                 android:background="@drawable/bg_fs_tactile_button"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="Phóng tràn"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:singleLine="true"
+                android:text="Vừa khung"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnFsExit"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginStart="8dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="6dp"
                 android:background="@drawable/bg_sport_red_button"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
+                android:paddingStart="11dp"
+                android:paddingEnd="11dp"
+                android:singleLine="true"
                 android:text="Thu nhỏ"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- Bottom Cinema Control Bar (dedicated timestamp row + full-width centered transport row) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
             android:background="#CC05070C"
             android:orientation="vertical"
-            android:paddingStart="16dp"
+            android:paddingStart="14dp"
             android:paddingTop="8dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="12dp">
+            android:paddingEnd="14dp"
+            android:paddingBottom="10dp">
 
             <com.lptube.car.ui.WaveformSeekView
                 android:id="@+id/fsWaveformSeekView"
                 android:layout_width="match_parent"
-                android:layout_height="26dp" />
+                android:layout_height="22dp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:gravity="center_vertical"
+                android:layout_marginTop="1dp"
                 android:orientation="horizontal">
 
                 <TextView
@@ -153,71 +158,7 @@
                     android:fontFamily="monospace"
                     android:text="00:00"
                     android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-
-                <TextView
-                    android:id="@+id/btnFsRewind10"
-                    android:layout_width="48dp"
-                    android:layout_height="40dp"
-                    android:background="@drawable/bg_fs_tactile_button"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="monospace"
-                    android:gravity="center"
-                    android:text="-10s"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <ImageButton
-                    android:id="@+id/btnFsPrev"
-                    android:layout_width="48dp"
-                    android:layout_height="42dp"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_fs_tactile_button"
-                    android:contentDescription="Bài trước"
-                    android:src="@drawable/ic_skip_prev"
-                    android:tint="#FFFFFF" />
-
-                <ImageButton
-                    android:id="@+id/btnFsPlayPause"
-                    android:layout_width="68dp"
-                    android:layout_height="46dp"
-                    android:layout_marginStart="10dp"
-                    android:layout_marginEnd="10dp"
-                    android:background="@drawable/bg_sport_red_button"
-                    android:contentDescription="Phát hoặc Tạm dừng"
-                    android:src="@drawable/ic_play"
-                    android:tint="#FFFFFF" />
-
-                <ImageButton
-                    android:id="@+id/btnFsNext"
-                    android:layout_width="48dp"
-                    android:layout_height="42dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_fs_tactile_button"
-                    android:contentDescription="Bài tiếp"
-                    android:src="@drawable/ic_skip_next"
-                    android:tint="#FFFFFF" />
-
-                <TextView
-                    android:id="@+id/btnFsForward10"
-                    android:layout_width="48dp"
-                    android:layout_height="40dp"
-                    android:background="@drawable/bg_fs_tactile_button"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="monospace"
-                    android:gravity="center"
-                    android:text="+10s"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <View
@@ -232,7 +173,74 @@
                     android:fontFamily="monospace"
                     android:text="00:00"
                     android:textColor="#CBD5E1"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnFsRewind10"
+                    android:layout_width="44dp"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_fs_tactile_button"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="-10s"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <ImageButton
+                    android:id="@+id/btnFsPrev"
+                    android:layout_width="44dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_fs_tactile_button"
+                    android:contentDescription="Bài trước"
+                    android:src="@drawable/ic_skip_prev"
+                    android:tint="#FFFFFF" />
+
+                <ImageButton
+                    android:id="@+id/btnFsPlayPause"
+                    android:layout_width="64dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/bg_sport_red_button"
+                    android:contentDescription="Phát hoặc Tạm dừng"
+                    android:src="@drawable/ic_play"
+                    android:tint="#FFFFFF" />
+
+                <ImageButton
+                    android:id="@+id/btnFsNext"
+                    android:layout_width="44dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_fs_tactile_button"
+                    android:contentDescription="Bài tiếp"
+                    android:src="@drawable/ic_skip_next"
+                    android:tint="#FFFFFF" />
+
+                <TextView
+                    android:id="@+id/btnFsForward10"
+                    android:layout_width="44dp"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_fs_tactile_button"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="+10s"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>
