@@ -155,26 +155,45 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_pill_dark"
-                android:orientation="vertical"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
                 android:padding="14dp">
 
-                <TextView
-                    android:id="@+id/txtSignedName"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Tài khoản Google"
-                    android:textColor="@color/car_text_primary"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
+                <ImageView
+                    android:id="@+id/imgSignedAvatar"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_avatar_circle_btn"
+                    android:contentDescription="Ảnh đại diện Google"
+                    android:padding="2dp"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/ic_account_circle" />
 
-                <TextView
-                    android:id="@+id/txtSignedEmail"
-                    android:layout_width="match_parent"
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Đã đồng bộ Kênh đăng ký, Playlist &amp; Lịch sử YouTube"
-                    android:textColor="@color/car_emerald"
-                    android:textSize="12sp" />
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/txtSignedName"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Tài khoản Google"
+                        android:textColor="@color/car_text_primary"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtSignedEmail"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="Đã đồng bộ Kênh đăng ký, Playlist &amp; Lịch sử YouTube"
+                        android:textColor="@color/car_emerald"
+                        android:textSize="12sp" />
+                </LinearLayout>
             </LinearLayout>
 
             <LinearLayout

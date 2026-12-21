@@ -2,16 +2,18 @@ package com.lptube.car.ui
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 
 /**
- * Smooth CarPlay Daylight Pill Progress Scrubber (matching Demo Concept 1 `h-2.5 bg-slate-200/90 rounded-full`):
- * - Renders a sleek rounded pill track with a smooth Sport Red rounded progress fill.
- * - Keeps a generous vertical touch zone (24-28dp) so drivers can tap or scrub effortlessly.
+ * Smooth LP Brand Gradient Pill Progress Scrubber:
+ * - Renders a sleek rounded pill track filled with the LP signature Cyan -> Electric Blue -> Violet
+ *   gradient sweep while keeping a generous driver touch zone (20-26dp).
  */
 class WaveformSeekView @JvmOverloads constructor(
     context: Context,
@@ -19,14 +21,19 @@ class WaveformSeekView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    private var gradientStart = 0xFF14D8C4.toInt()
+    private var gradientMid = 0xFF3B82F6.toInt()
+    private var gradientEnd = 0xFFA855F7.toInt()
+    private var shaderDirty = true
+
     private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0xFFF43F5E.toInt()
+        color = 0xFF3B82F6.toInt()
     }
 
     private val inactivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0xFFE2E8F0.toInt() // Slate-200 Daylight track
+        color = 0xFFE2E8F0.toInt()
     }
 
     private val trackRect = RectF()
@@ -36,8 +43,20 @@ class WaveformSeekView @JvmOverloads constructor(
     var onSeekFractionListener: ((Float) -> Unit)? = null
 
     fun setAccentColor(color: Int) {
-        if (activePaint.color != color) {
+        if (gradientMid != color) {
+            gradientMid = color
             activePaint.color = color
+            shaderDirty = true
+            invalidate()
+        }
+    }
+
+    fun setGradientColors(start: Int, mid: Int, end: Int) {
+        if (gradientStart != start || gradientMid != mid || gradientEnd != end) {
+            gradientStart = start
+            gradientMid = mid
+            gradientEnd = end
+            shaderDirty = true
             invalidate()
         }
     }
@@ -58,6 +77,11 @@ class WaveformSeekView @JvmOverloads constructor(
         }
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        shaderDirty = true
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val left = paddingLeft.toFloat()
@@ -65,6 +89,16 @@ class WaveformSeekView @JvmOverloads constructor(
         val usableW = right - left
         val h = height.toFloat()
         if (usableW <= 0f || h <= 0f) return
+
+        if (shaderDirty) {
+            activePaint.shader = LinearGradient(
+                left, 0f, right, 0f,
+                intArrayOf(gradientStart, gradientMid, gradientEnd),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            shaderDirty = false
+        }
 
         val density = resources.displayMetrics.density
         val barH = (if (isUserScrubbing) 11.5f else 9.5f) * density

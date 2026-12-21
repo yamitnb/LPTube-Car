@@ -30,8 +30,8 @@ class SpectrumVisualizerView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
     private val rect = RectF()
-    private var accentColor = 0xFFF43F5E.toInt()
-    private var secondaryColor = 0xFFFB7185.toInt()
+    private var accentColor = 0xFF3B82F6.toInt()
+    private var secondaryColor = 0xFF14D8C4.toInt()
     private var phase = 0f
     private var active = false
     private var shaderDirty = true

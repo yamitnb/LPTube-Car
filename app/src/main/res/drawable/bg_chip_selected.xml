@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- High-Contrast Deep Slate Selected Chip (CarPlay Daylight Style) -->
+<!-- Deep Brand Ink Navy Selected Chip (#11182E matching LP Mascot outlines) -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <corners android:radius="999dp" />
-    <solid android:color="#0F172A" />
+    <solid android:color="#11182E" />
 </shape>

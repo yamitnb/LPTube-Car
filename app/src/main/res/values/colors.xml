@@ -1,27 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- CarPlay Daylight Pearl Palette (High-Contrast Anti-Glare 15:1) -->
-    <color name="car_bg">#F2F4F8</color>
-    <color name="car_status_bg">#E9EEF5</color>
+    <!-- LP Brand Daylight Palette (Derived from LP Mascot: Mint Cyan #14D8C4 -> Electric Blue #3B82F6 -> Vivid Violet #A855F7 + Deep Ink Navy #11182E + Nón Lá Gold #E5A95E) -->
+    <color name="car_bg">#F0F6FF</color>
+    <color name="car_status_bg">#E6EFFC</color>
     <color name="car_surface">#FFFFFF</color>
-    <color name="car_surface_elevated">#EEF2F7</color>
+    <color name="car_surface_elevated">#EDF3FC</color>
     <color name="car_glass_top">#FAFFFFFF</color>
-    <color name="car_glass_bottom">#F2FFFFFF</color>
-    <color name="car_border">#1A0F172A</color>
+    <color name="car_glass_bottom">#F0FFFFFF</color>
+    <color name="car_border">#1A11182E</color>
     <color name="car_specular">#FFFFFFFF</color>
 
-    <color name="car_text_primary">#0F172A</color>
-    <color name="car_text_secondary">#475569</color>
+    <color name="car_text_primary">#11182E</color>
+    <color name="car_text_secondary">#3E4C6B</color>
     <color name="car_text_muted">#64748B</color>
     <color name="car_text_on_accent">#FFFFFF</color>
 
-    <!-- Default Sport Red Palette -->
-    <color name="car_sport_red">#F43F5E</color>
-    <color name="car_sport_red_dark">#E11D48</color>
-    <color name="car_sport_red_soft">#FFF1F2</color>
-    <color name="car_sport_red_stroke">#FDA4AF</color>
+    <!-- LP Brand Signature Accent Tokens (kept resource names for zero-break compatibility) -->
+    <color name="car_brand_cyan">#14D8C4</color>
+    <color name="car_brand_blue">#3B82F6</color>
+    <color name="car_brand_violet">#A855F7</color>
+    <color name="car_brand_magenta">#D946EF</color>
+    <color name="car_brand_gold">#E5A95E</color>
 
-    <color name="car_emerald">#059669</color>
+    <color name="car_sport_red">#3B82F6</color>
+    <color name="car_sport_red_dark">#4F46E5</color>
+    <color name="car_sport_red_soft">#EEF5FF</color>
+    <color name="car_sport_red_stroke">#93C5FD</color>
+
+    <color name="car_emerald">#0D9488</color>
     <color name="car_amber">#D97706</color>
-    <color name="car_ripple_light">#1F0F172A</color>
+    <color name="car_ripple_light">#1F11182E</color>
 </resources>

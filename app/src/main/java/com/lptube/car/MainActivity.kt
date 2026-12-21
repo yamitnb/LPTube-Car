@@ -48,6 +48,8 @@ import com.lptube.car.data.ResumeStateStore
 import com.lptube.car.data.SourceType
 import com.lptube.car.data.StorageOrigin
 import com.lptube.car.data.StorageScanner
+import com.lptube.car.player.BluetoothMusicState
+import com.lptube.car.player.CarBluetoothMusicManager
 import com.lptube.car.player.CarNetworkHelper
 import com.lptube.car.player.PlaybackCoordinator
 import com.lptube.car.player.PlaybackUiState
@@ -75,7 +77,7 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
-    private enum class NavTab { USB_LOCAL, YT_HOME, YT_SUBS, YT_PLAYLISTS }
+    private enum class NavTab { USB_LOCAL, YT_HOME, YT_SUBS, YT_PLAYLISTS, BLUETOOTH }
     private enum class LocalFilter { ALL, USB_ONLY, INTERNAL_ONLY, MP3_ONLY, MP4_ONLY, DOWNLOADED_ONLY }
 
     companion object {
@@ -83,18 +85,20 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_VOICE_SEARCH = 1002
         private const val REQ_OPEN_DOCUMENT = 1003
         private const val REQ_OPEN_FOLDER_TREE = 1004
+        private const val REQ_BT_PERMS = 1005
     }
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var feedLoadJob: Job? = null
 
     private lateinit var stateStore: ResumeStateStore
+    private lateinit var btManager: CarBluetoothMusicManager
     private lateinit var adapter: MediaListAdapter
 
     private var currentTab = NavTab.USB_LOCAL
     private var localFilter = LocalFilter.ALL
     private var activeYtPresetIdx = 0
-    private val ytDrivingPresets = listOf(
+    private val ytGuestPresets = listOf(
         "Tất cả" to "home",
         "Lái xe" to "tuyển tập nhạc acoustic lofi chill lái xe đường dài",
         "V-Pop" to "tuyển tập nhạc trẻ vpop mới nhất hay nhất",
@@ -104,6 +108,19 @@ class MainActivity : AppCompatActivity() {
         "Kênh ĐK" to "__SUBS__",
         "Playlist" to "__PLAYLISTS__"
     )
+    private val ytSignedInPresets = listOf(
+        "Dành cho bạn" to "home",
+        "Kênh ĐK" to "__SUBS__",
+        "Đã thích" to "__LIKED__",
+        "Lịch sử" to "__HISTORY__",
+        "Playlist" to "__PLAYLISTS__",
+        "Lái xe" to "tuyển tập nhạc acoustic lofi chill lái xe đường dài",
+        "V-Pop" to "tuyển tập nhạc trẻ vpop mới nhất hay nhất",
+        "Bolero" to "liên khúc nhạc vàng bolero trữ tình lái xe"
+    )
+
+    private fun activeYtPresets(): List<Pair<String, String>> =
+        if (authStatus?.signedIn == true) ytSignedInPresets else ytGuestPresets
     private var allLocalTracks: List<MediaTrack> = emptyList()
     private var currentYtTracks: List<MediaTrack> = emptyList()
     private var openedPlaylistTitle: String? = null
@@ -128,17 +145,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtDuckAlert: TextView
     private lateinit var txtDownloadHud: TextView
     private lateinit var txtCodecHud: TextView
-    private lateinit var txtAccountLabel: TextView
-    private lateinit var btnWallpaper: View
-    private lateinit var icWallpaper: ImageView
-    private lateinit var txtWallpaperLabel: TextView
+    private lateinit var imgGoogleAvatar: ImageView
+    private lateinit var dotAccountSignedIn: View
 
     private lateinit var navUsb: View
     private lateinit var navYtHome: View
+    private lateinit var navBluetooth: View
     private lateinit var icNavUsb: ImageView
     private lateinit var txtNavUsb: TextView
     private lateinit var icNavYtHome: ImageView
     private lateinit var txtNavYtHome: TextView
+    private lateinit var icNavBluetooth: ImageView
+    private lateinit var txtNavBluetooth: TextView
 
     private lateinit var txtStageBadge: TextView
     private lateinit var btnModeAudio: View
@@ -201,6 +219,7 @@ class MainActivity : AppCompatActivity() {
         CarNetworkHelper.ensureInternetNetworkBound(this)
         RustBridge.ensureInitialized(this)
         stateStore = ResumeStateStore(this)
+        btManager = CarBluetoothMusicManager(this)
         PlaybackCoordinator.ensureServiceStarted(this)
 
         bindViews()
@@ -210,6 +229,7 @@ class MainActivity : AppCompatActivity() {
         checkAndLoadStorage()
         syncGoogleAuthBadge()
         observePlaybackState()
+        observeBluetoothState()
         observeDownloadState()
         OfflineDownloadManager.onLibraryUpdated = { refreshLocalAndUsbMedia() }
         handleIncomingFileIntent(intent)
@@ -240,6 +260,7 @@ class MainActivity : AppCompatActivity() {
             addDataScheme("file")
         }
         runCatching { registerReceiver(usbMountReceiver, usbFilter) }
+        btManager.startListening()
     }
 
     override fun onResume() {
@@ -248,9 +269,11 @@ class MainActivity : AppCompatActivity() {
         if (allLocalTracks.isEmpty() && hasStoragePermission()) {
             refreshLocalAndUsbMedia(showToast = false)
         }
+        btManager.refreshState()
     }
 
     override fun onStop() {
+        btManager.stopListening()
         runCatching { unregisterReceiver(usbMountReceiver) }
         // Only detach video surface when completely stopped; background audio continues via CarPlaybackService
         playerView.player = null
@@ -295,12 +318,19 @@ class MainActivity : AppCompatActivity() {
             "USB & Bộ Nhớ"
         }
         updateDockSelectionVisuals()
-        if (currentTab == NavTab.USB_LOCAL) {
-            editSearch.setHint(R.string.search_hint_usb)
-            updateFilterChipVisuals()
-        } else {
-            editSearch.setHint(R.string.search_hint_yt)
-            updateYouTubeChipVisuals()
+        when (currentTab) {
+            NavTab.USB_LOCAL -> {
+                editSearch.setHint(R.string.search_hint_usb)
+                updateFilterChipVisuals()
+            }
+            NavTab.BLUETOOTH -> {
+                editSearch.setHint(R.string.search_hint_bt)
+                updateBluetoothChipVisuals()
+            }
+            else -> {
+                editSearch.setHint(R.string.search_hint_yt)
+                updateYouTubeChipVisuals()
+            }
         }
 
         adapter.submitList(savedItems)
@@ -345,17 +375,18 @@ class MainActivity : AppCompatActivity() {
         txtDuckAlert = findViewById(R.id.txtDuckAlert)
         txtDownloadHud = findViewById(R.id.txtDownloadHud)
         txtCodecHud = findViewById(R.id.txtCodecHud)
-        txtAccountLabel = findViewById(R.id.txtAccountLabel)
-        btnWallpaper = findViewById(R.id.btnWallpaper)
-        icWallpaper = findViewById(R.id.icWallpaper)
-        txtWallpaperLabel = findViewById(R.id.txtWallpaperLabel)
+        imgGoogleAvatar = findViewById(R.id.imgGoogleAvatar)
+        dotAccountSignedIn = findViewById(R.id.dotAccountSignedIn)
 
         navUsb = findViewById(R.id.navUsb)
         navYtHome = findViewById(R.id.navYtHome)
+        navBluetooth = findViewById(R.id.navBluetooth)
         icNavUsb = findViewById(R.id.icNavUsb)
         txtNavUsb = findViewById(R.id.txtNavUsb)
         icNavYtHome = findViewById(R.id.icNavYtHome)
         txtNavYtHome = findViewById(R.id.txtNavYtHome)
+        icNavBluetooth = findViewById(R.id.icNavBluetooth)
+        txtNavBluetooth = findViewById(R.id.txtNavBluetooth)
 
         txtStageBadge = findViewById(R.id.txtStageBadge)
         btnModeAudio = findViewById(R.id.btnModeAudio)
@@ -370,19 +401,7 @@ class MainActivity : AppCompatActivity() {
         stageEqView = findViewById(R.id.stageEqView)
         stageSpectrumView = findViewById(R.id.stageSpectrumView)
         imgStageCover = findViewById(R.id.imgStageCover)
-        ThumbnailLoader.loadInto(
-            imgStageCover,
-            MediaTrack(
-                id = "welcome_tile",
-                title = "LPTube Car",
-                subtitle = "",
-                durationText = "LP",
-                durationSec = 0L,
-                uriOrVideoId = "",
-                sourceType = SourceType.LOCAL_AUDIO,
-                storageOrigin = StorageOrigin.INTERNAL
-            )
-        )
+        ThumbnailLoader.loadAppLogoInto(imgStageCover)
         txtAudioCockpitStatus = findViewById(R.id.txtAudioCockpitStatus)
         progressBuffering = findViewById(R.id.progressBuffering)
 
@@ -458,13 +477,6 @@ class MainActivity : AppCompatActivity() {
             stageSpectrumView.visibility = targetSpecVis
         }
 
-        // On compact widths (< 580dp), keep Wallpaper button crisp icon-only so the dock fits comfortably.
-        val showWallpaperText = wDp >= 580f
-        val targetWpLabelVis = if (showWallpaperText) View.VISIBLE else View.GONE
-        if (txtWallpaperLabel.visibility != targetWpLabelVis) {
-            txtWallpaperLabel.visibility = targetWpLabelVis
-        }
-
         // On ultra-narrow 2-column screens (e.g. 800x480@240dpi = 533dp wide), show crisp icon-only
         // Play/Pause so buttons never truncate text when the Download button is also visible.
         val showPlayLabel = !isTwoColumn || wDp >= 590f
@@ -482,30 +494,14 @@ class MainActivity : AppCompatActivity() {
     private fun setupInteractions() {
         navUsb.setOnClickListener { switchTab(NavTab.USB_LOCAL) }
         navYtHome.setOnClickListener { switchTab(NavTab.YT_HOME) }
+        navBluetooth.setOnClickListener { switchTab(NavTab.BLUETOOTH) }
 
         findViewById<View>(R.id.btnGoogleAccount).setOnClickListener { openGoogleQrDialog() }
-        btnWallpaper.setOnClickListener {
-            val nextWp = stateStore.wallpaperStyle.next()
-            stateStore.wallpaperStyle = nextWp
-            applyActiveCarTheme()
-            Toast.makeText(this, "Hình nền: ${nextWp.displayName}", Toast.LENGTH_SHORT).show()
-        }
 
         findViewById<View>(R.id.btnRescanStorage).setOnClickListener {
             triggerManualOfflineScan()
         }
         findViewById<View>(R.id.btnPickFolder).setOnClickListener { openInAppFolderBrowser() }
-
-        txtAppBrand.setOnClickListener {
-            val next = when (stateStore.themePalette) {
-                CarThemePalette.SPORT_RED -> CarThemePalette.AMBER_GT
-                CarThemePalette.AMBER_GT -> CarThemePalette.CYAN_EV
-                CarThemePalette.CYAN_EV -> CarThemePalette.SPORT_RED
-            }
-            stateStore.themePalette = next
-            applyActiveCarTheme()
-            Toast.makeText(this, "Màu nhấn: ${next.displayName}", Toast.LENGTH_SHORT).show()
-        }
 
         btnModeAudio.setOnClickListener { PlaybackCoordinator.setAudioOnly(true) }
         btnModeVideo.setOnClickListener { PlaybackCoordinator.setAudioOnly(false) }
@@ -534,9 +530,15 @@ class MainActivity : AppCompatActivity() {
         }
         waveformSeekView.onSeekFractionListener = { frac -> PlaybackCoordinator.seekToFraction(frac) }
 
-        findViewById<View>(R.id.btnPrev).setOnClickListener { PlaybackCoordinator.skipPrevious() }
-        btnPlayPause.setOnClickListener { PlaybackCoordinator.togglePlayPause() }
-        findViewById<View>(R.id.btnNext).setOnClickListener { PlaybackCoordinator.skipNext() }
+        findViewById<View>(R.id.btnPrev).setOnClickListener {
+            if (currentTab == NavTab.BLUETOOTH) btManager.sendPrevious() else PlaybackCoordinator.skipPrevious()
+        }
+        btnPlayPause.setOnClickListener {
+            if (currentTab == NavTab.BLUETOOTH) btManager.sendPlayPause() else PlaybackCoordinator.togglePlayPause()
+        }
+        findViewById<View>(R.id.btnNext).setOnClickListener {
+            if (currentTab == NavTab.BLUETOOTH) btManager.sendNext() else PlaybackCoordinator.skipNext()
+        }
 
         findViewById<View>(R.id.btnSearchSubmit).setOnClickListener {
             hideKeyboard()
@@ -565,8 +567,11 @@ class MainActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
-                if (!suppressSearchTextWatcher && currentTab == NavTab.USB_LOCAL) {
-                    applyLocalFiltersAndDisplay()
+                if (suppressSearchTextWatcher) return
+                when (currentTab) {
+                    NavTab.USB_LOCAL -> applyLocalFiltersAndDisplay()
+                    NavTab.BLUETOOTH -> renderBluetoothUi(btManager.state.value)
+                    else -> Unit
                 }
             }
         })
@@ -580,26 +585,51 @@ class MainActivity : AppCompatActivity() {
                         updateFilterChipVisuals()
                         applyLocalFiltersAndDisplay()
                     }
+                } else if (currentTab == NavTab.BLUETOOTH) {
+                    when (idx) {
+                        0 -> btManager.refreshState()
+                        1 -> btManager.openSystemBluetoothSettings(this)
+                        2 -> {
+                            btManager.openCarBluetoothAudioOrSettings(this)
+                            Toast.makeText(this, "Mở kênh âm thanh Bluetooth đầu xe", Toast.LENGTH_SHORT).show()
+                        }
+                        3 -> {
+                            btManager.refreshState()
+                            Toast.makeText(this, "Đã làm mới danh sách điện thoại Bluetooth", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 } else if (idx == 0 && openedPlaylistTitle != null) {
                     openedPlaylistTitle = null
-                    activeYtPresetIdx = 7
+                    val plIdx = activeYtPresets().indexOfFirst { it.second == "__PLAYLISTS__" }.coerceAtLeast(0)
+                    activeYtPresetIdx = plIdx
                     loadYouTubeSection(NavTab.YT_PLAYLISTS)
-                } else if (idx < ytDrivingPresets.size) {
-                    openedPlaylistTitle = null
-                    activeYtPresetIdx = idx
-                    val (_, feedQuery) = ytDrivingPresets[idx]
-                    when (feedQuery) {
-                        "__SUBS__" -> {
-                            currentTab = NavTab.YT_SUBS
-                            loadYouTubeSection(NavTab.YT_SUBS)
-                        }
-                        "__PLAYLISTS__" -> {
-                            currentTab = NavTab.YT_PLAYLISTS
-                            loadYouTubeSection(NavTab.YT_PLAYLISTS)
-                        }
-                        else -> {
-                            currentTab = NavTab.YT_HOME
-                            loadYouTubeSection(NavTab.YT_HOME, customFeedKind = feedQuery)
+                } else {
+                    val presets = activeYtPresets()
+                    if (idx < presets.size) {
+                        openedPlaylistTitle = null
+                        activeYtPresetIdx = idx
+                        val (_, feedQuery) = presets[idx]
+                        when (feedQuery) {
+                            "__SUBS__" -> {
+                                currentTab = NavTab.YT_SUBS
+                                loadYouTubeSection(NavTab.YT_SUBS)
+                            }
+                            "__LIKED__" -> {
+                                currentTab = NavTab.YT_HOME
+                                loadYouTubeSection(NavTab.YT_HOME, customFeedKind = "liked")
+                            }
+                            "__HISTORY__" -> {
+                                currentTab = NavTab.YT_HOME
+                                loadYouTubeSection(NavTab.YT_HOME, customFeedKind = "history")
+                            }
+                            "__PLAYLISTS__" -> {
+                                currentTab = NavTab.YT_PLAYLISTS
+                                loadYouTubeSection(NavTab.YT_PLAYLISTS)
+                            }
+                            else -> {
+                                currentTab = NavTab.YT_HOME
+                                loadYouTubeSection(NavTab.YT_HOME, customFeedKind = feedQuery)
+                            }
                         }
                     }
                 }
@@ -608,36 +638,39 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyActiveCarTheme() {
-        val palette = stateStore.themePalette
-        val wallpaper = stateStore.wallpaperStyle
-        waveformSeekView.setAccentColor(palette.accentColor)
-        fsWaveformSeekView.setAccentColor(palette.accentColor)
+        val palette = CarThemePalette.LP_SIGNATURE
+        val lpCanvas = CarWallpaperStyle.LP_BRAND_AURORA
+        waveformSeekView.setGradientColors(lpCanvas.orbPrimary, palette.accentColor, lpCanvas.orbAccent)
+        fsWaveformSeekView.setGradientColors(lpCanvas.orbPrimary, palette.accentColor, lpCanvas.orbAccent)
         stageEqView.setBarColor(palette.accentColor)
-        stageSpectrumView.setPaletteColors(palette.accentColor, wallpaper.orbSecondary)
-        icWallpaper.setColorFilter(wallpaper.orbPrimary)
+        stageSpectrumView.setPaletteColors(palette.accentColor, lpCanvas.orbPrimary)
         adapter.setAccentColor(palette.accentColor)
-        carBackdropView.setWallpaperStyle(wallpaper)
-        val heroTint = lastDominantArtColor ?: wallpaper.orbPrimary
-        if (lastDominantArtColor != null) {
-            carBackdropView.setDynamicArtworkTint(heroTint)
-        }
-        AmbientGlowHelper.applyHeroCardAura(audioCockpitGroup, heroTint, wallpaper.orbSecondary)
+        carBackdropView.setWallpaperStyle(lpCanvas)
+        AmbientGlowHelper.applyHeroCardAura(audioCockpitGroup, palette.accentColor, lpCanvas.orbAccent)
     }
 
     private fun updateDockSelectionVisuals() {
         val isOfflineTab = (currentTab == NavTab.USB_LOCAL)
+        val isBtTab = (currentTab == NavTab.BLUETOOTH)
+        val isYtTab = (!isOfflineTab && !isBtTab)
+
         navUsb.setBackgroundResource(
             if (isOfflineTab) R.drawable.bg_dock_item_active else R.drawable.bg_dock_item_idle
         )
         navYtHome.setBackgroundResource(
-            if (!isOfflineTab) R.drawable.bg_dock_item_active else R.drawable.bg_dock_item_idle
+            if (isYtTab) R.drawable.bg_dock_item_active else R.drawable.bg_dock_item_idle
+        )
+        navBluetooth.setBackgroundResource(
+            if (isBtTab) R.drawable.bg_dock_item_active else R.drawable.bg_dock_item_idle
         )
         val activeDockFg = 0xFFFFFFFF.toInt()
         val idleDockFg = 0xFF334155.toInt()
         icNavUsb.setColorFilter(if (isOfflineTab) activeDockFg else idleDockFg)
         txtNavUsb.setTextColor(if (isOfflineTab) activeDockFg else idleDockFg)
-        icNavYtHome.setColorFilter(if (!isOfflineTab) activeDockFg else idleDockFg)
-        txtNavYtHome.setTextColor(if (!isOfflineTab) activeDockFg else idleDockFg)
+        icNavYtHome.setColorFilter(if (isYtTab) activeDockFg else idleDockFg)
+        txtNavYtHome.setTextColor(if (isYtTab) activeDockFg else idleDockFg)
+        icNavBluetooth.setColorFilter(if (isBtTab) activeDockFg else idleDockFg)
+        txtNavBluetooth.setTextColor(if (isBtTab) activeDockFg else idleDockFg)
     }
 
     private fun switchTab(tab: NavTab) {
@@ -647,16 +680,172 @@ class MainActivity : AppCompatActivity() {
             activeYtPresetIdx = 0
         }
 
-        val isOfflineTab = (tab == NavTab.USB_LOCAL)
         updateDockSelectionVisuals()
 
-        if (isOfflineTab) {
-            editSearch.setHint(R.string.search_hint_usb)
-            updateFilterChipVisuals()
-            applyLocalFiltersAndDisplay()
+        when (tab) {
+            NavTab.USB_LOCAL -> {
+                editSearch.setHint(R.string.search_hint_usb)
+                updateFilterChipVisuals()
+                applyLocalFiltersAndDisplay()
+                renderPlaybackUi(PlaybackCoordinator.state.value)
+            }
+            NavTab.BLUETOOTH -> {
+                // Pause internal USB/YouTube playback cleanly so phone Bluetooth audio plays without overlap
+                if (PlaybackCoordinator.state.value.isPlaying) {
+                    PlaybackCoordinator.togglePlayPause()
+                }
+                editSearch.setHint(R.string.search_hint_bt)
+                requestBluetoothPermissionIfNeeded()
+                btManager.refreshState()
+                updateBluetoothChipVisuals()
+                renderBluetoothUi(btManager.state.value)
+            }
+            else -> {
+                editSearch.setHint(R.string.search_hint_yt)
+                loadYouTubeSection(tab)
+                renderPlaybackUi(PlaybackCoordinator.state.value)
+            }
+        }
+    }
+
+    private fun requestBluetoothPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !btManager.hasBluetoothPermission()) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
+                REQ_BT_PERMS
+            )
+        }
+    }
+
+    private fun updateBluetoothChipVisuals() {
+        val btLabels = listOf(
+            "Điện thoại đã ghép",
+            "Ghép nối mới",
+            "Kênh loa BT xe",
+            "Làm mới"
+        )
+        chips.forEachIndexed { idx, tv ->
+            if (idx < btLabels.size) {
+                tv.visibility = View.VISIBLE
+                tv.text = btLabels[idx]
+                tv.setBackgroundResource(
+                    if (idx == 0) R.drawable.bg_chip_selected else R.drawable.bg_chip_idle
+                )
+                tv.setTextColor(
+                    if (idx == 0) 0xFFFFFFFF.toInt()
+                    else ContextCompat.getColor(this, R.color.car_text_secondary)
+                )
+            } else {
+                tv.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun observeBluetoothState() {
+        uiScope.launch {
+            btManager.state.collectLatest { bt ->
+                if (currentTab == NavTab.BLUETOOTH) {
+                    renderBluetoothUi(bt)
+                }
+            }
+        }
+    }
+
+    private fun renderBluetoothUi(bt: BluetoothMusicState) {
+        if (currentTab != NavTab.BLUETOOTH) return
+        updateBluetoothChipVisuals()
+
+        // Left Hero Stage mirrors live Bluetooth Phone & AVRCP track metadata
+        txtStageBadge.text = "BT A2DP"
+        videoStageGroup.visibility = View.GONE
+        audioCockpitGroup.visibility = View.VISIBLE
+        btnDownloadCurrent.visibility = View.GONE
+        progressBuffering.visibility = View.GONE
+
+        val connectedPhone = bt.connectedDeviceName
+        txtAudioCockpitStatus.text = when {
+            connectedPhone != null && bt.isRemotePlaying -> "Đang phát qua Bluetooth · $connectedPhone"
+            connectedPhone != null -> "Đã kết nối Bluetooth · $connectedPhone"
+            else -> "Nhạc Bluetooth từ điện thoại"
+        }
+        txtNowTitle.text = when {
+            bt.trackTitle.isNotBlank() -> bt.trackTitle
+            connectedPhone != null -> "Phát nhạc từ $connectedPhone"
+            else -> "Kết nối điện thoại qua Bluetooth"
+        }
+        txtNowSubtitle.text = when {
+            bt.trackArtist.isNotBlank() -> "${bt.trackArtist} · Điều khiển AVRCP trên màn xe"
+            else -> bt.statusHint
+        }
+        val playIconRes = if (bt.isRemotePlaying) R.drawable.ic_pause else R.drawable.ic_play
+        imgPlayPauseIcon.setImageResource(playIconRes)
+        txtPlayPauseLabel.text = if (bt.isRemotePlaying) "Tạm dừng" else "Phát BT"
+        stageEqView.setAnimating(bt.isRemotePlaying)
+        stageSpectrumView.setAnimating(bt.isRemotePlaying)
+        txtTimeElapsed.text = "BT"
+        txtTimeTotal.text = if (connectedPhone != null) "A2DP" else "--:--"
+        waveformSeekView.setProgressFraction(if (bt.isRemotePlaying) 0.5f else 0f)
+
+        val btTileTrack = MediaTrack(
+            id = "bt_stage_${connectedPhone ?: "idle"}",
+            title = connectedPhone ?: "Bluetooth Phone",
+            subtitle = "",
+            durationText = "BT",
+            durationSec = 0L,
+            uriOrVideoId = "",
+            sourceType = SourceType.BLUETOOTH_PHONE,
+            storageOrigin = StorageOrigin.BLUETOOTH
+        )
+        if (lastLoadedStageTrackId != btTileTrack.id) {
+            lastLoadedStageTrackId = btTileTrack.id
+            ThumbnailLoader.loadInto(imgStageCover, btTileTrack)
+            val btBlue = 0xFF0EA5E9.toInt()
+            carBackdropView.setDynamicArtworkTint(btBlue)
+            AmbientGlowHelper.applyHeroCardAura(audioCockpitGroup, btBlue, 0xFF6366F1.toInt())
+            stageSpectrumView.setPaletteColors(btBlue, 0xFF6366F1.toInt())
+        }
+
+        // Right List shows paired phones filtered by search query
+        val q = editSearch.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val phoneItems = bt.pairedDevices
+            .filter { q.isEmpty() || it.name.lowercase(Locale.ROOT).contains(q) }
+            .map { dev ->
+                MediaTrack(
+                    id = "bt_${dev.address}",
+                    title = dev.name,
+                    subtitle = if (dev.isConnected) {
+                        "Đã kết nối âm thanh A2DP · Chạm để mở kênh loa BT"
+                    } else {
+                        "Đã ghép nối (${dev.address}) · Chạm để kết nối"
+                    },
+                    durationText = if (dev.isConnected) "Đã kết nối" else "Kết nối",
+                    durationSec = 0L,
+                    uriOrVideoId = dev.address,
+                    sourceType = SourceType.BLUETOOTH_PHONE,
+                    storageOrigin = StorageOrigin.BLUETOOTH
+                )
+            }
+
+        adapter.submitList(phoneItems)
+        val connectedId = bt.connectedDeviceAddress?.let { "bt_$it" }
+        adapter.setActiveTrack(connectedId, bt.isRemotePlaying)
+
+        if (phoneItems.isEmpty()) {
+            recyclerTracks.visibility = View.GONE
+            emptyStateGroup.visibility = View.VISIBLE
+            txtEmptyMessage.text = bt.statusHint
+            btnEmptyAction.visibility = View.VISIBLE
+            if (!bt.permissionGranted) {
+                btnEmptyAction.text = "Cấp Quyền Bluetooth"
+                btnEmptyAction.setOnClickListener { requestBluetoothPermissionIfNeeded() }
+            } else {
+                btnEmptyAction.text = "Mở Cài Đặt Bluetooth & Ghép Nối Điện Thoại"
+                btnEmptyAction.setOnClickListener { btManager.openSystemBluetoothSettings(this) }
+            }
         } else {
-            editSearch.setHint(R.string.search_hint_yt)
-            loadYouTubeSection(tab)
+            emptyStateGroup.visibility = View.GONE
+            recyclerTracks.visibility = View.VISIBLE
         }
     }
 
@@ -768,12 +957,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateYouTubeChipVisuals() {
+        val presets = activeYtPresets()
         if (openedPlaylistTitle == null) {
             chips.forEachIndexed { index, tv ->
-                if (index < ytDrivingPresets.size) {
+                if (index < presets.size) {
                     val selected = (index == activeYtPresetIdx)
                     tv.visibility = View.VISIBLE
-                    tv.text = ytDrivingPresets[index].first
+                    tv.text = presets[index].first
                     tv.setBackgroundResource(
                         if (selected) R.drawable.bg_chip_rose_selected else R.drawable.bg_chip_idle
                     )
@@ -804,12 +994,13 @@ class MainActivity : AppCompatActivity() {
         updateYouTubeChipVisuals()
 
         val signedIn = authStatus?.signedIn == true
-        if ((tab == NavTab.YT_SUBS || tab == NavTab.YT_PLAYLISTS) && !signedIn && customFeedKind == null) {
+        val requiresAccount = (tab == NavTab.YT_SUBS || tab == NavTab.YT_PLAYLISTS || customFeedKind == "liked" || customFeedKind == "history")
+        if (requiresAccount && !signedIn) {
             adapter.submitList(emptyList())
             recyclerTracks.visibility = View.GONE
             emptyStateGroup.visibility = View.VISIBLE
             txtEmptyMessage.text =
-                "Quét Mã QR bằng điện thoại để mở khóa Kênh đăng ký và Playlist YouTube cá nhân trên màn hình ô tô."
+                "Quét Mã QR bằng điện thoại để đồng bộ video đề xuất, Kênh đăng ký, Đã thích & Playlist YouTube theo tài khoản Google."
             btnEmptyAction.text = "Mở Mã QR Đăng Nhập Google"
             btnEmptyAction.visibility = View.VISIBLE
             btnEmptyAction.setOnClickListener { openGoogleQrDialog() }
@@ -820,12 +1011,16 @@ class MainActivity : AppCompatActivity() {
             NavTab.YT_HOME -> "home"
             NavTab.YT_SUBS -> "subscriptions"
             NavTab.YT_PLAYLISTS -> "playlists"
-            NavTab.USB_LOCAL -> "home"
+            else -> "home"
         }
 
         recyclerTracks.visibility = View.GONE
         emptyStateGroup.visibility = View.VISIBLE
-        txtEmptyMessage.text = "Đang tải dữ liệu YouTube qua Rust TLS..."
+        txtEmptyMessage.text = if (signedIn) {
+            "Đang đồng bộ danh sách YouTube của ${authStatus?.accountName.orEmpty().ifBlank { "tài khoản Google" }}..."
+        } else {
+            "Đang tải dữ liệu YouTube qua Rust TLS..."
+        }
         btnEmptyAction.visibility = View.GONE
 
         feedLoadJob = uiScope.launch {
@@ -854,6 +1049,10 @@ class MainActivity : AppCompatActivity() {
         val q = editSearch.text?.toString()?.trim().orEmpty()
         if (currentTab == NavTab.USB_LOCAL) {
             applyLocalFiltersAndDisplay()
+            return
+        }
+        if (currentTab == NavTab.BLUETOOTH) {
+            renderBluetoothUi(btManager.state.value)
             return
         }
         if (q.isEmpty()) {
@@ -890,6 +1089,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onMediaItemTapped(item: MediaTrack) {
+        if (item.sourceType == SourceType.BLUETOOTH_PHONE) {
+            val ok = btManager.requestConnectDevice(item.uriOrVideoId)
+            if (ok) {
+                Toast.makeText(this, "Đang kết nối Bluetooth A2DP tới ${item.title}...", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Mở kênh Bluetooth đầu xe để kết nối ${item.title}", Toast.LENGTH_SHORT).show()
+                btManager.openCarBluetoothAudioOrSettings(this)
+            }
+            return
+        }
         if (item.sourceType == SourceType.YOUTUBE_PLAYLIST) {
             openedPlaylistTitle = item.title
             loadYouTubeSection(currentTab, customFeedKind = "playlist:${item.uriOrVideoId}")
@@ -911,6 +1120,10 @@ class MainActivity : AppCompatActivity() {
 
     @OptIn(UnstableApi::class)
     private fun renderPlaybackUi(st: PlaybackUiState) {
+        if (currentTab == NavTab.BLUETOOTH && !isVideoFullscreen) {
+            renderBluetoothUi(btManager.state.value)
+            return
+        }
         val activePlayer = PlaybackCoordinator.exoPlayer
         if (activePlayer != null) {
             if (isVideoFullscreen) {
@@ -979,15 +1192,9 @@ class MainActivity : AppCompatActivity() {
 
             if (lastLoadedStageTrackId != track.id) {
                 lastLoadedStageTrackId = track.id
-                val palette = stateStore.themePalette
-                val wallpaper = stateStore.wallpaperStyle
-                ThumbnailLoader.loadInto(imgStageCover, track) { bmp ->
-                    val dominant = AmbientGlowHelper.extractDominantColor(bmp, palette.accentColor)
-                    lastDominantArtColor = dominant
-                    carBackdropView.setDynamicArtworkTint(dominant)
-                    AmbientGlowHelper.applyHeroCardAura(audioCockpitGroup, dominant, wallpaper.orbSecondary)
-                    stageSpectrumView.setPaletteColors(dominant, wallpaper.orbSecondary)
-                }
+                // Shows the track's own artwork (YouTube thumbnail or embedded MP3/MP4 cover),
+                // or automatically falls back to the official LP Brand App Logo!
+                ThumbnailLoader.loadInto(imgStageCover, track)
             }
         } else {
             stageEqView.setAnimating(false)
@@ -1246,8 +1453,17 @@ class MainActivity : AppCompatActivity() {
         GoogleLoginDialog(this) { updatedStatus ->
             authStatus = updatedStatus
             updateAccountButtonText(updatedStatus)
-            if (currentTab != NavTab.USB_LOCAL) {
-                loadYouTubeSection(currentTab)
+            if (updatedStatus.signedIn) {
+                // Immediately sync and display personalized YouTube video feed for this Google account!
+                Toast.makeText(
+                    this,
+                    "Đã đồng bộ YouTube theo tài khoản ${updatedStatus.accountName.ifBlank { "Google" }}",
+                    Toast.LENGTH_SHORT
+                ).show()
+                switchTab(NavTab.YT_HOME)
+            } else if (currentTab == NavTab.YT_HOME || currentTab == NavTab.YT_SUBS || currentTab == NavTab.YT_PLAYLISTS) {
+                activeYtPresetIdx = 0
+                loadYouTubeSection(NavTab.YT_HOME)
             }
         }.show()
     }
@@ -1257,15 +1473,24 @@ class MainActivity : AppCompatActivity() {
             RustBridge.getAuthStatus().onSuccess { st ->
                 authStatus = st
                 updateAccountButtonText(st)
+                if (currentTab == NavTab.YT_HOME || currentTab == NavTab.YT_SUBS || currentTab == NavTab.YT_PLAYLISTS) {
+                    loadYouTubeSection(currentTab)
+                }
             }
         }
     }
 
     private fun updateAccountButtonText(st: GoogleAuthStatus) {
-        txtAccountLabel.text = if (st.signedIn) {
-            st.accountName.ifBlank { "Đã đăng nhập" }
+        if (st.signedIn) {
+            dotAccountSignedIn.visibility = View.VISIBLE
+            ThumbnailLoader.loadCircularAvatar(
+                imgGoogleAvatar,
+                st.accountAvatarUrl,
+                st.accountName.ifBlank { "G" }
+            )
         } else {
-            "Google QR"
+            dotAccountSignedIn.visibility = View.GONE
+            imgGoogleAvatar.setImageResource(R.drawable.ic_account_circle)
         }
     }
 
@@ -1396,6 +1621,9 @@ class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_STORAGE_PERMS) {
             refreshLocalAndUsbMedia()
+        } else if (requestCode == REQ_BT_PERMS) {
+            btManager.startListening()
+            btManager.refreshState()
         }
     }
 

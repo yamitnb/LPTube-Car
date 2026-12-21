@@ -10,37 +10,21 @@ enum class CarThemePalette(
     val accentDarkColor: Int,
     val glowColor: Int
 ) {
-    SPORT_RED(
-        key = "sport_red",
-        displayName = "Sport Red",
-        accentColor = 0xFFF43F5E.toInt(),
-        accentDarkColor = 0xFFE11D48.toInt(),
-        glowColor = 0x55F43F5E
-    ),
-    AMBER_GT(
-        key = "amber_gt",
-        displayName = "Amber GT",
-        accentColor = 0xFFF59E0B.toInt(),
-        accentDarkColor = 0xFFEA580C.toInt(),
-        glowColor = 0x55F59E0B
-    ),
-    CYAN_EV(
-        key = "cyan_ev",
-        displayName = "Cyan EV",
-        accentColor = 0xFF06B6D4.toInt(),
-        accentDarkColor = 0xFF0EA5E9.toInt(),
-        glowColor = 0x5506B6D4
+    LP_SIGNATURE(
+        key = "lp_signature",
+        displayName = "Thương Hiệu LP",
+        accentColor = 0xFF3B82F6.toInt(),
+        accentDarkColor = 0xFF7C3AED.toInt(),
+        glowColor = 0x553B82F6
     );
 
     companion object {
-        fun fromKey(key: String?): CarThemePalette =
-            entries.firstOrNull { it.key == key } ?: SPORT_RED
+        fun fromKey(@Suppress("UNUSED_PARAMETER") key: String?): CarThemePalette = LP_SIGNATURE
     }
 }
 
 /**
- * Built-in Bright CarPlay Scenic Mesh Wallpapers so the automotive display always looks
- * luminous, dimensional, and engaging across every driving condition.
+ * Single Unified LP Brand Color Canvas (Mint Cyan #14D8C4 -> Electric Blue #3B82F6 -> Vivid Violet #D946EF).
  */
 enum class CarWallpaperStyle(
     val key: String,
@@ -52,55 +36,19 @@ enum class CarWallpaperStyle(
     val orbSecondary: Int,
     val orbAccent: Int
 ) {
-    SPORT_DAWN(
-        key = "sport_dawn",
-        displayName = "Bình Minh Sport Red",
-        bgStart = 0xFFFFF1F4.toInt(),
-        bgMid = 0xFFEDF2FA.toInt(),
-        bgEnd = 0xFFE6EEFA.toInt(),
-        orbPrimary = 0xFFF43F5E.toInt(),
-        orbSecondary = 0xFF38BDF8.toInt(),
-        orbAccent = 0xFFFB923C.toInt()
-    ),
-    OCEAN_CARPLAY(
-        key = "ocean_carplay",
-        displayName = "Đại Dương CarPlay",
-        bgStart = 0xFFE6F4FF.toInt(),
-        bgMid = 0xFFEBF5FF.toInt(),
-        bgEnd = 0xFFE4E9FA.toInt(),
-        orbPrimary = 0xFF0EA5E9.toInt(),
-        orbSecondary = 0xFF6366F1.toInt(),
-        orbAccent = 0xFF2DD4BF.toInt()
-    ),
-    SUNSET_GT(
-        key = "sunset_gt",
-        displayName = "Hoàng Hôn GT",
-        bgStart = 0xFFFFF3E6.toInt(),
-        bgMid = 0xFFFCEEF5.toInt(),
-        bgEnd = 0xFFEDE9FE.toInt(),
-        orbPrimary = 0xFFF97316.toInt(),
-        orbSecondary = 0xFFEC4899.toInt(),
-        orbAccent = 0xFF8B5CF6.toInt()
-    ),
-    AURORA_MINT(
-        key = "aurora_mint",
-        displayName = "Cực Quang Bạc Hà",
-        bgStart = 0xFFE6FAF5.toInt(),
-        bgMid = 0xFFECF6FB.toInt(),
-        bgEnd = 0xFFEDF0FA.toInt(),
-        orbPrimary = 0xFF10B981.toInt(),
-        orbSecondary = 0xFF0EA5E9.toInt(),
-        orbAccent = 0xFFA855F7.toInt()
+    LP_BRAND_AURORA(
+        key = "lp_brand_aurora",
+        displayName = "Thương Hiệu LP",
+        bgStart = 0xFFECFEFF.toInt(),
+        bgMid = 0xFFF0F5FF.toInt(),
+        bgEnd = 0xFFF8F0FF.toInt(),
+        orbPrimary = 0xFF14D8C4.toInt(),
+        orbSecondary = 0xFF3B82F6.toInt(),
+        orbAccent = 0xFFD946EF.toInt()
     );
 
-    fun next(): CarWallpaperStyle {
-        val list = entries
-        return list[(ordinal + 1) % list.size]
-    }
-
     companion object {
-        fun fromKey(key: String?): CarWallpaperStyle =
-            entries.firstOrNull { it.key == key } ?: SPORT_DAWN
+        fun fromKey(@Suppress("UNUSED_PARAMETER") key: String?): CarWallpaperStyle = LP_BRAND_AURORA
     }
 }
 
@@ -120,12 +68,12 @@ class ResumeStateStore(context: Context) {
         set(value) = prefs.edit().putBoolean("auto_resume_boot", value).apply()
 
     var themePalette: CarThemePalette
-        get() = CarThemePalette.fromKey(prefs.getString("car_theme", CarThemePalette.SPORT_RED.key))
-        set(value) = prefs.edit().putString("car_theme", value.key).apply()
+        get() = CarThemePalette.LP_SIGNATURE
+        set(_) = Unit
 
     var wallpaperStyle: CarWallpaperStyle
-        get() = CarWallpaperStyle.fromKey(prefs.getString("car_wallpaper", CarWallpaperStyle.SPORT_DAWN.key))
-        set(value) = prefs.edit().putString("car_wallpaper", value.key).apply()
+        get() = CarWallpaperStyle.LP_BRAND_AURORA
+        set(_) = Unit
 
     fun savePlaybackSnapshot(queue: List<MediaTrack>, currentIndex: Int, positionMs: Long) {
         val arr = JSONArray()

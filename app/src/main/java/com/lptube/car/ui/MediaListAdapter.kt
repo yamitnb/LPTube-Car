@@ -20,7 +20,7 @@ class MediaListAdapter(
     private val items = ArrayList<MediaTrack>()
     private var activeTrackId: String? = null
     private var isActivePlaying: Boolean = false
-    private var accentColor: Int = 0xFFE11D48.toInt()
+    private var accentColor: Int = 0xFF3B82F6.toInt()
 
     fun submitList(newItems: List<MediaTrack>) {
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
@@ -94,7 +94,7 @@ class MediaListAdapter(
                 if (isActive) R.drawable.bg_track_item_active else R.drawable.bg_track_item
             )
             txtTitle.text = track.title
-            txtTitle.setTextColor(if (isActive) 0xFFBE123C.toInt() else 0xFF0F172A.toInt())
+            txtTitle.setTextColor(if (isActive) 0xFF1D4ED8.toInt() else 0xFF11182E.toInt())
             txtSubtitle.text = track.subtitle
 
             if (isActive) {

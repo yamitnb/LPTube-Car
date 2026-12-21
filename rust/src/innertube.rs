@@ -180,16 +180,22 @@ pub async fn fetch_feed(
     match feed_kind {
         "home" => {
             if let Some(tok) = bearer_token {
-                if let Ok(items) = browse_tv_authenticated(http, tok, "FEwhat_to_watch").await {
-                    if !items.is_empty() {
-                        return Ok(items);
+                // Sync personalized YouTube videos from the signed-in Google account:
+                // 1) Home recommendations (FEwhat_to_watch)
+                // 2) Subscriptions feed (FEsubscriptions)
+                // 3) Watch history (FEhistory) / Liked videos (VLLL)
+                for browse_id in ["FEwhat_to_watch", "FEsubscriptions", "FEhistory", "VLLL"] {
+                    if let Ok(items) = browse_authenticated(http, tok, browse_id).await {
+                        if !items.is_empty() {
+                            return Ok(items);
+                        }
                     }
                 }
             }
-            // Guest or fallback curated car driving feed
+            // Guest fallback curated car driving feed (only when NOT signed in)
             execute_search_query(
                 http,
-                None,
+                bearer_token,
                 "tuyển tập nhạc acoustic lofi lái xe đường dài",
             )
             .await
@@ -198,7 +204,19 @@ pub async fn fetch_feed(
             let tok = bearer_token.ok_or_else(|| {
                 "Vui lòng đăng nhập Google bằng Mã QR để xem Kênh đăng ký.".to_string()
             })?;
-            browse_tv_authenticated(http, tok, "FEsubscriptions").await
+            browse_authenticated(http, tok, "FEsubscriptions").await
+        }
+        "liked" => {
+            let tok = bearer_token.ok_or_else(|| {
+                "Vui lòng đăng nhập Google bằng Mã QR để đồng bộ Video đã thích.".to_string()
+            })?;
+            browse_authenticated(http, tok, "VLLL").await
+        }
+        "history" => {
+            let tok = bearer_token.ok_or_else(|| {
+                "Vui lòng đăng nhập Google bằng Mã QR để đồng bộ Lịch sử xem.".to_string()
+            })?;
+            browse_authenticated(http, tok, "FEhistory").await
         }
         "playlists" => {
             let tok = bearer_token.ok_or_else(|| {
@@ -227,11 +245,11 @@ pub async fn fetch_feed(
                 },
             ];
 
-            if let Ok(mut lib_items) = browse_tv_authenticated(http, tok, "FElibrary").await {
+            if let Ok(mut lib_items) = browse_authenticated(http, tok, "FElibrary").await {
                 items.append(&mut lib_items);
             }
             if items.len() <= 2 {
-                if let Ok(mut my_yt) = browse_tv_authenticated(http, tok, "FEmy_youtube").await {
+                if let Ok(mut my_yt) = browse_authenticated(http, tok, "FEmy_youtube").await {
                     items.append(&mut my_yt);
                 }
             }
@@ -249,7 +267,7 @@ async fn fetch_playlist_items(
 ) -> Result<Vec<YtMediaItem>, String> {
     if playlist_id == "HISTORY" {
         if let Some(tok) = bearer_token {
-            return browse_tv_authenticated(http, tok, "FEhistory").await;
+            return browse_authenticated(http, tok, "FEhistory").await;
         }
         return Err("Cần đăng nhập Google để xem lịch sử.".to_string());
     }
@@ -261,7 +279,7 @@ async fn fetch_playlist_items(
     };
 
     if let Some(tok) = bearer_token {
-        if let Ok(items) = browse_tv_authenticated(http, tok, &browse_id).await {
+        if let Ok(items) = browse_authenticated(http, tok, &browse_id).await {
             if !items.is_empty() {
                 return Ok(items);
             }
@@ -300,32 +318,69 @@ async fn fetch_playlist_items(
     Ok(out)
 }
 
+/// Authenticated YouTube Browse cascade: tries TVHTML5 (native OAuth TV Device token) first,
+/// then automatically cascades to authenticated ANDROID client if TVHTML5 returns empty.
+async fn browse_authenticated(
+    http: &Client,
+    bearer_token: &str,
+    browse_id: &str,
+) -> Result<Vec<YtMediaItem>, String> {
+    let last_err = match browse_tv_authenticated(http, bearer_token, browse_id).await {
+        Ok(items) if !items.is_empty() => return Ok(items),
+        Ok(_) => "TVHTML5 trả về danh sách trống".to_string(),
+        Err(e) => e,
+    };
+
+    match browse_android_authenticated(http, bearer_token, browse_id).await {
+        Ok(items) if !items.is_empty() => Ok(items),
+        Ok(_) => Ok(Vec::new()),
+        Err(e) => {
+            if last_err.is_empty() {
+                Err(e)
+            } else {
+                Err(last_err)
+            }
+        }
+    }
+}
+
 async fn browse_tv_authenticated(
     http: &Client,
     bearer_token: &str,
     browse_id: &str,
 ) -> Result<Vec<YtMediaItem>, String> {
+    let visitor_data = get_or_fetch_visitor_data(http).await;
+    let mut client = json!({
+        "clientName": "TVHTML5",
+        "clientVersion": "7.20250120.15.00",
+        "clientScreen": "WATCH",
+        "platform": "TV",
+        "hl": "vi",
+        "gl": "VN"
+    });
+    if let Some(ref vd) = visitor_data {
+        client["visitorData"] = Value::String(vd.clone());
+    }
     let body = json!({
-        "context": {
-            "client": {
-                "clientName": "TVHTML5",
-                "clientVersion": "7.20250120.15.00",
-                "clientScreen": "WATCH",
-                "platform": "TV",
-                "hl": "vi",
-                "gl": "VN"
-            }
-        },
+        "context": { "client": client },
         "browseId": browse_id
     });
 
-    let resp = http
+    let mut req = http
         .post("https://www.youtube.com/youtubei/v1/browse?prettyPrint=false")
         .header(header::USER_AGENT, TV_USER_AGENT)
         .header(header::ORIGIN, "https://www.youtube.com")
         .header(header::REFERER, "https://www.youtube.com/tv")
+        .header("X-YouTube-Client-Name", "7")
+        .header("X-YouTube-Client-Version", "7.20250120.15.00")
         .header(header::AUTHORIZATION, format!("Bearer {bearer_token}"))
-        .json(&body)
+        .json(&body);
+
+    if let Some(ref vd) = visitor_data {
+        req = req.header("X-Goog-Visitor-Id", vd);
+    }
+
+    let resp = req
         .send()
         .await
         .map_err(|e| format!("Lỗi kết nối YouTube cá nhân: {e}"))?;
@@ -338,6 +393,61 @@ async fn browse_tv_authenticated(
         .json()
         .await
         .map_err(|e| format!("Lỗi đọc dữ liệu tài khoản YouTube: {e}"))?;
+
+    let mut out = Vec::new();
+    collect_media_items(&val, &mut out);
+    dedup_items(&mut out);
+    Ok(out)
+}
+
+async fn browse_android_authenticated(
+    http: &Client,
+    bearer_token: &str,
+    browse_id: &str,
+) -> Result<Vec<YtMediaItem>, String> {
+    let visitor_data = get_or_fetch_visitor_data(http).await;
+    let mut client = json!({
+        "clientName": "ANDROID",
+        "clientVersion": "20.10.38",
+        "osName": "Android",
+        "osVersion": "14",
+        "androidSdkVersion": 34,
+        "hl": "vi",
+        "gl": "VN"
+    });
+    if let Some(ref vd) = visitor_data {
+        client["visitorData"] = Value::String(vd.clone());
+    }
+    let body = json!({
+        "context": { "client": client },
+        "browseId": browse_id
+    });
+
+    let mut req = http
+        .post("https://www.youtube.com/youtubei/v1/browse?prettyPrint=false")
+        .header(header::USER_AGENT, ANDROID_UA)
+        .header("X-YouTube-Client-Name", "3")
+        .header("X-YouTube-Client-Version", "20.10.38")
+        .header(header::AUTHORIZATION, format!("Bearer {bearer_token}"))
+        .json(&body);
+
+    if let Some(ref vd) = visitor_data {
+        req = req.header("X-Goog-Visitor-Id", vd);
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi kết nối YouTube Android cá nhân: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("YouTube Android Browse lỗi HTTP {}", resp.status()));
+    }
+
+    let val: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Lỗi đọc dữ liệu YouTube Android: {e}"))?;
 
     let mut out = Vec::new();
     collect_media_items(&val, &mut out);
@@ -892,11 +1002,19 @@ fn collect_media_items(v: &Value, out: &mut Vec<YtMediaItem>) {
                 "compactVideoRenderer",
                 "playlistVideoRenderer",
                 "gridVideoRenderer",
+                "videoWithContextRenderer",
             ] {
                 if let Some(vr) = map.get(key) {
                     if let Some(item) = parse_standard_video_renderer(vr) {
                         out.push(item);
                     }
+                }
+            }
+
+            // Modern 2025/2026 YouTube authenticated feed renderer (`lockupViewModel`)
+            if let Some(lvm) = map.get("lockupViewModel") {
+                if let Some(item) = parse_lockup_view_model(lvm) {
+                    out.push(item);
                 }
             }
 
@@ -931,6 +1049,70 @@ fn collect_media_items(v: &Value, out: &mut Vec<YtMediaItem>) {
         }
         _ => {}
     }
+}
+
+fn parse_lockup_view_model(lvm: &Value) -> Option<YtMediaItem> {
+    let content_id = lvm.get("contentId")?.as_str()?.trim();
+    if content_id.is_empty() {
+        return None;
+    }
+    let content_type = lvm
+        .get("contentType")
+        .and_then(|x| x.as_str())
+        .unwrap_or("");
+    let title = lvm
+        .pointer("/metadata/lockupMetadataViewModel/title/content")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())?;
+
+    let subtitle = lvm
+        .pointer("/metadata/lockupMetadataViewModel/metadata/contentMetadataViewModel/metadataRows/0/metadataParts/0/text/content")
+        .and_then(|x| x.as_str())
+        .unwrap_or("YouTube · Tài khoản Google")
+        .to_string();
+
+    if content_type.contains("PLAYLIST") || content_id.starts_with("PL") || content_id.starts_with("RD") {
+        let thumb = lvm
+            .pointer("/contentImage/collectionThumbnailViewModel/primaryThumbnail/thumbnailViewModel/image/sources/0/url")
+            .or_else(|| lvm.pointer("/contentImage/thumbnailViewModel/image/sources/0/url"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        return Some(YtMediaItem {
+            id: content_id.to_string(),
+            item_type: "playlist".to_string(),
+            title,
+            subtitle,
+            duration_text: "PLAYLIST".to_string(),
+            duration_sec: 0,
+            thumbnail_url: thumb,
+            is_live: false,
+        });
+    }
+
+    if content_id.len() != 11 {
+        return None;
+    }
+    let dur_text = lvm
+        .pointer("/contentImage/thumbnailViewModel/overlays/0/thumbnailOverlayBadgeViewModel/thumbnailBadges/0/thumbnailBadgeViewModel/text")
+        .and_then(|x| x.as_str())
+        .unwrap_or("YouTube")
+        .trim()
+        .to_string();
+    let is_live = dur_text.eq_ignore_ascii_case("LIVE") || dur_text.contains("TRỰC TIẾP");
+    let duration_sec = parse_duration_str(&dur_text);
+
+    Some(YtMediaItem {
+        thumbnail_url: format!("https://i.ytimg.com/vi/{content_id}/mqdefault.jpg"),
+        id: content_id.to_string(),
+        item_type: "video".to_string(),
+        title,
+        subtitle,
+        duration_text: dur_text,
+        duration_sec,
+        is_live,
+    })
 }
 
 fn parse_standard_video_renderer(vr: &Value) -> Option<YtMediaItem> {

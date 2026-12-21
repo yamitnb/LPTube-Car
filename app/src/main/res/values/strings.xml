@@ -11,6 +11,7 @@
     <string name="voice_search">Giọng nói</string>
     <string name="search_hint_usb">Tìm nhạc MP3, video MP4 trong USB &amp; bộ nhớ xe...</string>
     <string name="search_hint_yt">Tìm bài hát, MV, kênh YouTube...</string>
+    <string name="search_hint_bt">Tìm tên điện thoại Bluetooth đã ghép nối...</string>
     <string name="ducking_alert">Bản đồ đang đọc chỉ dẫn · Hạ nhạc 25%</string>
     <string name="open_external_file">Mở File</string>
 </resources>

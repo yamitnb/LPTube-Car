@@ -13,12 +13,12 @@
     <dimen name="stage_segment_height">34dp</dimen>
     <dimen name="stage_frame_margin_v">14dp</dimen>
     <dimen name="hero_box_padding">16dp</dimen>
-    <dimen name="stage_cover_size">100dp</dimen>
-    <dimen name="stage_cover_gap">16dp</dimen>
-    <dimen name="stage_title_size">16sp</dimen>
-    <dimen name="stage_subtitle_size">12.5sp</dimen>
+    <dimen name="stage_cover_size">112dp</dimen>
+    <dimen name="stage_cover_gap">18dp</dimen>
+    <dimen name="stage_title_size">17sp</dimen>
+    <dimen name="stage_subtitle_size">13sp</dimen>
     <dimen name="stage_status_size">12sp</dimen>
-    <dimen name="stage_spectrum_height">38dp</dimen>
+    <dimen name="stage_spectrum_height">46dp</dimen>
     <dimen name="seekbar_height">24dp</dimen>
     <dimen name="transport_btn_size">52dp</dimen>
     <dimen name="transport_btn_pad">14dp</dimen>

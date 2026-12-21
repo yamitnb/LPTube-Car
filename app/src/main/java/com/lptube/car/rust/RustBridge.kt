@@ -14,6 +14,7 @@ data class GoogleAuthStatus(
     val status: String,
     val accountName: String,
     val accountEmail: String,
+    val accountAvatarUrl: String = "",
     val message: String
 )
 
@@ -168,7 +169,12 @@ object RustBridge {
                 if (feedKind == "home") {
                     val ktRes = KotlinYouTubeFallback.fetchHomeFeed()
                     if (ktRes.isSuccess) return@withContext ktRes
-                } else if (!feedKind.startsWith("playlist:") && feedKind != "subscriptions" && feedKind != "playlists") {
+                } else if (!feedKind.startsWith("playlist:") &&
+                    feedKind != "subscriptions" &&
+                    feedKind != "playlists" &&
+                    feedKind != "liked" &&
+                    feedKind != "history"
+                ) {
                     val ktRes = KotlinYouTubeFallback.searchYouTube(feedKind)
                     if (ktRes.isSuccess) return@withContext ktRes
                 }
@@ -314,6 +320,7 @@ object RustBridge {
         status = d.optString("status", "signed_out"),
         accountName = d.optString("accountName", ""),
         accountEmail = d.optString("accountEmail", ""),
+        accountAvatarUrl = d.optString("accountAvatarUrl", ""),
         message = d.optString("message", "")
     )
 

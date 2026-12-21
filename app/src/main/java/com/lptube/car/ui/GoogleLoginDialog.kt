@@ -37,6 +37,7 @@ class GoogleLoginDialog(
     private lateinit var txtUserCode: TextView
     private lateinit var txtQrStatus: TextView
     private lateinit var btnRefreshQr: TextView
+    private lateinit var imgSignedAvatar: ImageView
     private lateinit var txtSignedName: TextView
     private lateinit var txtSignedEmail: TextView
 
@@ -67,6 +68,7 @@ class GoogleLoginDialog(
         txtUserCode = findViewById(R.id.txtUserCode)
         txtQrStatus = findViewById(R.id.txtQrStatus)
         btnRefreshQr = findViewById(R.id.btnRefreshQr)
+        imgSignedAvatar = findViewById(R.id.imgSignedAvatar)
         txtSignedName = findViewById(R.id.txtSignedName)
         txtSignedEmail = findViewById(R.id.txtSignedEmail)
 
@@ -96,8 +98,10 @@ class GoogleLoginDialog(
         pollJob?.cancel()
         groupQrFlow.visibility = View.GONE
         groupSignedIn.visibility = View.VISIBLE
-        txtSignedName.text = status.accountName.ifBlank { "Tài khoản Google YouTube" }
+        val displayName = status.accountName.ifBlank { "Tài khoản Google YouTube" }
+        txtSignedName.text = displayName
         txtSignedEmail.text = status.accountEmail.ifBlank { "Đã đồng bộ Kênh đăng ký & Playlist" }
+        ThumbnailLoader.loadCircularAvatar(imgSignedAvatar, status.accountAvatarUrl, displayName)
     }
 
     private fun beginDeviceQrFlow() {

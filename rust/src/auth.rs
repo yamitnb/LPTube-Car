@@ -26,6 +26,8 @@ pub struct StoredAuthSession {
     pub expires_at_unix: u64,
     pub account_name: String,
     pub account_email: String,
+    #[serde(default)]
+    pub account_avatar_url: String,
     pub custom_client_id: Option<String>,
     pub custom_client_secret: Option<String>,
 }
@@ -50,6 +52,7 @@ pub struct AuthStatusPayload {
     pub status: String,
     pub account_name: String,
     pub account_email: String,
+    pub account_avatar_url: String,
     pub message: String,
 }
 
@@ -135,6 +138,7 @@ impl AuthManager {
                 status: "signed_in".to_string(),
                 account_name: s.account_name,
                 account_email: s.account_email,
+                account_avatar_url: s.account_avatar_url,
                 message: "Đã kết nối tài khoản Google YouTube".to_string(),
             },
             None => AuthStatusPayload {
@@ -142,6 +146,7 @@ impl AuthManager {
                 status: "signed_out".to_string(),
                 account_name: String::new(),
                 account_email: String::new(),
+                account_avatar_url: String::new(),
                 message: "Chưa đăng nhập".to_string(),
             },
         }
@@ -253,7 +258,7 @@ impl AuthManager {
             } => {
                 let refresh = refresh_token
                     .ok_or_else(|| "Thiếu refresh_token từ máy chủ Google".to_string())?;
-                let (account_name, account_email) =
+                let (account_name, account_email, account_avatar_url) =
                     fetch_account_profile(http, &access_token).await;
                 let custom = self.custom_creds.read().unwrap().clone();
 
@@ -263,6 +268,7 @@ impl AuthManager {
                     expires_at_unix: now_unix() + expires_in,
                     account_name,
                     account_email,
+                    account_avatar_url,
                     custom_client_id: custom.as_ref().map(|c| c.0.clone()),
                     custom_client_secret: custom.as_ref().map(|c| c.1.clone()),
                 };
@@ -278,6 +284,7 @@ impl AuthManager {
                     status: "pending".to_string(),
                     account_name: String::new(),
                     account_email: String::new(),
+                    account_avatar_url: String::new(),
                     message: "Đang chờ xác nhận trên điện thoại...".to_string(),
                 }),
                 "expired_token" => Ok(AuthStatusPayload {
@@ -285,6 +292,7 @@ impl AuthManager {
                     status: "expired".to_string(),
                     account_name: String::new(),
                     account_email: String::new(),
+                    account_avatar_url: String::new(),
                     message: "Mã QR đã hết hạn, vui lòng tạo mã mới.".to_string(),
                 }),
                 "access_denied" => Ok(AuthStatusPayload {
@@ -292,6 +300,7 @@ impl AuthManager {
                     status: "denied".to_string(),
                     account_name: String::new(),
                     account_email: String::new(),
+                    account_avatar_url: String::new(),
                     message: "Bạn đã từ chối cấp quyền đăng nhập.".to_string(),
                 }),
                 _ => Err(format!("{error}: {error_description}")),
@@ -350,7 +359,7 @@ impl AuthManager {
     }
 }
 
-async fn fetch_account_profile(http: &Client, access_token: &str) -> (String, String) {
+async fn fetch_account_profile(http: &Client, access_token: &str) -> (String, String, String) {
     let payload = json!({
         "context": {
             "client": {
@@ -362,6 +371,10 @@ async fn fetch_account_profile(http: &Client, access_token: &str) -> (String, St
         }
     });
 
+    let mut name = String::new();
+    let mut handle = String::new();
+    let mut avatar_url = String::new();
+
     if let Ok(resp) = http
         .post("https://www.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false")
         .header(header::USER_AGENT, TV_USER_AGENT)
@@ -371,19 +384,96 @@ async fn fetch_account_profile(http: &Client, access_token: &str) -> (String, St
         .await
     {
         if let Ok(val) = resp.json::<serde_json::Value>().await {
-            let name = find_first_text_by_key(&val, "accountName")
-                .unwrap_or_else(|| "Tài khoản YouTube".to_string());
-            let handle = find_first_text_by_key(&val, "channelHandle")
+            if let Some(n) = find_first_text_by_key(&val, "accountName") {
+                name = n;
+            }
+            if let Some(h) = find_first_text_by_key(&val, "channelHandle")
                 .or_else(|| find_first_text_by_key(&val, "email"))
-                .unwrap_or_else(|| "Đã đồng bộ YouTube Ô tô".to_string());
-            return (name, handle);
+            {
+                handle = h;
+            }
+            if let Some(pic) = find_account_photo_url(&val) {
+                avatar_url = normalize_avatar_url(&pic);
+            }
+        }
+    }
+
+    // Fallback to Google OAuth UserInfo endpoint if avatar URL or name is still empty
+    if avatar_url.is_empty() || name.is_empty() {
+        if let Ok(resp) = http
+            .get("https://www.googleapis.com/oauth2/v2/userinfo")
+            .header(header::AUTHORIZATION, format!("Bearer {access_token}"))
+            .send()
+            .await
+        {
+            if let Ok(val) = resp.json::<serde_json::Value>().await {
+                if name.is_empty() {
+                    if let Some(n) = val.get("name").and_then(|x| x.as_str()) {
+                        name = n.trim().to_string();
+                    }
+                }
+                if handle.is_empty() {
+                    if let Some(e) = val.get("email").and_then(|x| x.as_str()) {
+                        handle = e.trim().to_string();
+                    }
+                }
+                if avatar_url.is_empty() {
+                    if let Some(p) = val.get("picture").and_then(|x| x.as_str()) {
+                        avatar_url = normalize_avatar_url(p);
+                    }
+                }
+            }
         }
     }
 
     (
-        "Tài khoản Google".to_string(),
-        "Đã kết nối YouTube Ô tô".to_string(),
+        if name.is_empty() { "Tài khoản Google".to_string() } else { name },
+        if handle.is_empty() { "Đã đồng bộ YouTube Ô tô".to_string() } else { handle },
+        avatar_url,
     )
+}
+
+fn normalize_avatar_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.starts_with("//") {
+        format!("https:{trimmed}")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn find_account_photo_url(v: &serde_json::Value) -> Option<String> {
+    match v {
+        serde_json::Value::Object(map) => {
+            if let Some(photo) = map.get("accountPhoto") {
+                if let Some(arr) = photo.get("thumbnails").and_then(|x| x.as_array()) {
+                    if let Some(url) = arr
+                        .iter()
+                        .rev()
+                        .filter_map(|t| t.get("url").and_then(|u| u.as_str()))
+                        .find(|u| !u.trim().is_empty())
+                    {
+                        return Some(url.to_string());
+                    }
+                }
+            }
+            for child in map.values() {
+                if let Some(found) = find_account_photo_url(child) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        serde_json::Value::Array(arr) => {
+            for item in arr {
+                if let Some(found) = find_account_photo_url(item) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
 }
 
 fn find_first_text_by_key(v: &serde_json::Value, key: &str) -> Option<String> {

@@ -6,7 +6,8 @@ enum class SourceType {
     LOCAL_AUDIO,
     LOCAL_VIDEO,
     YOUTUBE_VIDEO,
-    YOUTUBE_PLAYLIST
+    YOUTUBE_PLAYLIST,
+    BLUETOOTH_PHONE
 }
 
 enum class StorageOrigin {
@@ -14,7 +15,8 @@ enum class StorageOrigin {
     USB_DRIVE,
     SD_CARD,
     EXTERNAL_URI,
-    YOUTUBE
+    YOUTUBE,
+    BLUETOOTH
 }
 
 data class MediaTrack(
@@ -36,6 +38,7 @@ data class MediaTrack(
             SourceType.LOCAL_VIDEO -> if (storageOrigin == StorageOrigin.USB_DRIVE) "USB · MP4" else "MÁY · MP4"
             SourceType.YOUTUBE_VIDEO -> if (isLive) "YT · LIVE" else "YOUTUBE"
             SourceType.YOUTUBE_PLAYLIST -> "PLAYLIST"
+            SourceType.BLUETOOTH_PHONE -> "BT"
         }
 
     val isVideoCapable: Boolean

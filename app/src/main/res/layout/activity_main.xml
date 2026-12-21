@@ -112,7 +112,7 @@
                         android:layout_height="14dp"
                         android:contentDescription="@null"
                         android:src="@drawable/ic_folder_open"
-                        android:tint="#334155" />
+                        android:tint="#11182E" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -120,9 +120,28 @@
                         android:layout_marginStart="4dp"
                         android:singleLine="true"
                         android:text="Thư mục"
-                        android:textColor="#334155"
+                        android:textColor="#11182E"
                         android:textSize="11sp"
                         android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnRescanStorage"
+                    android:layout_width="@dimen/search_bar_height"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_tactile_button"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
+                        android:contentDescription="Quét lại nhạc"
+                        android:src="@drawable/ic_refresh_scan"
+                        android:tint="#2563EB" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -345,11 +364,13 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <View
+                    <ImageView
                         android:id="@+id/dotBrandAccent"
-                        android:layout_width="8dp"
-                        android:layout_height="8dp"
-                        android:background="@drawable/bg_dot_rose" />
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_brand_mascot" />
 
                     <TextView
                         android:id="@+id/txtAppBrand"
@@ -861,6 +882,39 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
+                    <LinearLayout
+                        android:id="@+id/navBluetooth"
+                        android:layout_width="wrap_content"
+                        android:layout_height="@dimen/dock_item_height"
+                        android:layout_marginStart="4dp"
+                        android:background="@drawable/bg_dock_item_idle"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:paddingStart="@dimen/dock_item_pad_h"
+                        android:paddingEnd="@dimen/dock_item_pad_h">
+
+                        <ImageView
+                            android:id="@+id/icNavBluetooth"
+                            android:layout_width="@dimen/dock_icon_size"
+                            android:layout_height="@dimen/dock_icon_size"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_bluetooth_audio"
+                            android:tint="#334155" />
+
+                        <TextView
+                            android:id="@+id/txtNavBluetooth"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="5dp"
+                            android:singleLine="true"
+                            android:text="Bluetooth"
+                            android:textColor="#334155"
+                            android:textSize="@dimen/dock_text_size"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
                     <View
                         android:layout_width="1dp"
                         android:layout_height="18dp"
@@ -868,102 +922,31 @@
                         android:layout_marginEnd="5dp"
                         android:background="#CBD5E1" />
 
-                    <LinearLayout
-                        android:id="@+id/btnRescanStorage"
-                        android:layout_width="wrap_content"
-                        android:layout_height="@dimen/dock_item_height"
-                        android:background="@drawable/bg_dock_item_idle"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="@dimen/dock_item_pad_h"
-                        android:paddingEnd="@dimen/dock_item_pad_h">
-
-                        <ImageView
-                            android:layout_width="@dimen/dock_icon_size"
-                            android:layout_height="@dimen/dock_icon_size"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_refresh_scan"
-                            android:tint="#334155" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
-                            android:singleLine="true"
-                            android:text="Quét Nhạc"
-                            android:textColor="#334155"
-                            android:textSize="@dimen/dock_text_size"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout
+                    <FrameLayout
                         android:id="@+id/btnGoogleAccount"
-                        android:layout_width="wrap_content"
+                        android:layout_width="@dimen/dock_item_height"
                         android:layout_height="@dimen/dock_item_height"
-                        android:layout_marginStart="2dp"
-                        android:background="@drawable/bg_dock_item_idle"
+                        android:background="@drawable/bg_avatar_circle_btn"
                         android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="@dimen/dock_item_pad_h"
-                        android:paddingEnd="@dimen/dock_item_pad_h">
+                        android:focusable="true">
 
                         <ImageView
-                            android:layout_width="@dimen/dock_icon_size"
-                            android:layout_height="@dimen/dock_icon_size"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_google_qr"
-                            android:tint="#334155" />
+                            android:id="@+id/imgGoogleAvatar"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:contentDescription="Tài khoản Google"
+                            android:padding="2dp"
+                            android:scaleType="centerCrop"
+                            android:src="@drawable/ic_account_circle" />
 
-                        <TextView
-                            android:id="@+id/txtAccountLabel"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
-                            android:ellipsize="end"
-                            android:maxWidth="96dp"
-                            android:singleLine="true"
-                            android:text="Google QR"
-                            android:textColor="#334155"
-                            android:textSize="@dimen/dock_text_size"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/btnWallpaper"
-                        android:layout_width="wrap_content"
-                        android:layout_height="@dimen/dock_item_height"
-                        android:layout_marginStart="2dp"
-                        android:background="@drawable/bg_dock_item_idle"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="9dp"
-                        android:paddingEnd="9dp">
-
-                        <ImageView
-                            android:id="@+id/icWallpaper"
-                            android:layout_width="@dimen/dock_icon_size"
-                            android:layout_height="@dimen/dock_icon_size"
-                            android:contentDescription="Đổi hình nền"
-                            android:src="@drawable/ic_palette_led"
-                            android:tint="@color/car_sport_red_dark" />
-
-                        <TextView
-                            android:id="@+id/txtWallpaperLabel"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
-                            android:singleLine="true"
-                            android:text="Nền"
-                            android:textColor="#334155"
-                            android:textSize="@dimen/dock_text_size"
-                            android:textStyle="bold" />
-                    </LinearLayout>
+                        <View
+                            android:id="@+id/dotAccountSignedIn"
+                            android:layout_width="9dp"
+                            android:layout_height="9dp"
+                            android:layout_gravity="bottom|end"
+                            android:background="@drawable/bg_dot_online"
+                            android:visibility="gone" />
+                    </FrameLayout>
                 </LinearLayout>
             </HorizontalScrollView>
         </LinearLayout>

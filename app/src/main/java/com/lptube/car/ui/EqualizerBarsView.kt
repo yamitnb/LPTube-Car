@@ -23,7 +23,7 @@ class EqualizerBarsView @JvmOverloads constructor(
 
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0xFFF43F5E.toInt()
+        color = 0xFF3B82F6.toInt()
     }
     private val rect = RectF()
     private var phase = 0f
