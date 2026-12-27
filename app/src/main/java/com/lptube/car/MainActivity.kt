@@ -33,6 +33,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.OptIn
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -49,6 +50,7 @@ import com.lptube.car.data.ResumeStateStore
 import com.lptube.car.data.SourceType
 import com.lptube.car.data.StorageOrigin
 import com.lptube.car.data.StorageScanner
+import com.lptube.car.player.ActiveFeatureMode
 import com.lptube.car.player.BluetoothMusicState
 import com.lptube.car.player.CarBluetoothMusicManager
 import com.lptube.car.player.CarNetworkHelper
@@ -97,6 +99,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: MediaListAdapter
 
     private var currentTab = NavTab.USB_LOCAL
+    private var activeFeatureMode = ActiveFeatureMode.LOCAL_STORAGE
     private var localFilter = LocalFilter.ALL
     private var activeYtPresetIdx = 0
     private val ytGuestPresets = listOf(
@@ -261,7 +264,10 @@ class MainActivity : AppCompatActivity() {
             addDataScheme("file")
         }
         runCatching { registerReceiver(usbMountReceiver, usbFilter) }
-        btManager.startListening()
+        // Only listen to Bluetooth when the Bluetooth feature is the active exclusive mode
+        if (activeFeatureMode == ActiveFeatureMode.BLUETOOTH) {
+            btManager.activateBluetoothMode()
+        }
     }
 
     override fun onResume() {
@@ -270,7 +276,9 @@ class MainActivity : AppCompatActivity() {
         if (allLocalTracks.isEmpty() && hasStoragePermission()) {
             refreshLocalAndUsbMedia(showToast = false)
         }
-        btManager.refreshState()
+        if (activeFeatureMode == ActiveFeatureMode.BLUETOOTH) {
+            btManager.refreshState()
+        }
     }
 
     override fun onStop() {
@@ -450,7 +458,12 @@ class MainActivity : AppCompatActivity() {
 
         adapter = MediaListAdapter(
             onTrackClicked = { clicked -> onMediaItemTapped(clicked) },
-            onDownloadClicked = { track -> promptOfflineDownload(track) }
+            onDownloadClicked = { track -> promptOfflineDownload(track) },
+            onDeleteClicked = { track ->
+                if (track.sourceType == SourceType.BLUETOOTH_PHONE) {
+                    promptRemoveBluetoothDevice(track)
+                }
+            }
         )
         recyclerTracks.layoutManager = LinearLayoutManager(this)
         recyclerTracks.adapter = adapter
@@ -532,13 +545,39 @@ class MainActivity : AppCompatActivity() {
         waveformSeekView.onSeekFractionListener = { frac -> PlaybackCoordinator.seekToFraction(frac) }
 
         findViewById<View>(R.id.btnPrev).setOnClickListener {
-            if (currentTab == NavTab.BLUETOOTH) btManager.sendPrevious() else PlaybackCoordinator.skipPrevious()
+            if (activeFeatureMode == ActiveFeatureMode.BLUETOOTH) {
+                btManager.sendPrevious()
+            } else {
+                PlaybackCoordinator.skipPrevious()
+            }
         }
         btnPlayPause.setOnClickListener {
-            if (currentTab == NavTab.BLUETOOTH) btManager.sendPlayPause() else PlaybackCoordinator.togglePlayPause()
+            if (activeFeatureMode == ActiveFeatureMode.BLUETOOTH) {
+                btManager.sendPlayPause()
+            } else {
+                val activeTrack = PlaybackCoordinator.state.value.currentTrack
+                if (activeTrack == null) {
+                    val playable = adapter.currentItems().filter {
+                        it.sourceType != SourceType.YOUTUBE_PLAYLIST &&
+                            it.sourceType != SourceType.BLUETOOTH_PHONE
+                    }
+                    val first = playable.firstOrNull()
+                    if (first != null) {
+                        onMediaItemTapped(first)
+                    } else {
+                        PlaybackCoordinator.togglePlayPause()
+                    }
+                } else {
+                    PlaybackCoordinator.togglePlayPause()
+                }
+            }
         }
         findViewById<View>(R.id.btnNext).setOnClickListener {
-            if (currentTab == NavTab.BLUETOOTH) btManager.sendNext() else PlaybackCoordinator.skipNext()
+            if (activeFeatureMode == ActiveFeatureMode.BLUETOOTH) {
+                btManager.sendNext()
+            } else {
+                PlaybackCoordinator.skipNext()
+            }
         }
 
         findViewById<View>(R.id.btnSearchSubmit).setOnClickListener {
@@ -674,7 +713,84 @@ class MainActivity : AppCompatActivity() {
         txtNavBluetooth.setTextColor(if (isBtTab) activeDockFg else idleDockFg)
     }
 
+    private fun navTabToFeatureMode(tab: NavTab): ActiveFeatureMode = when (tab) {
+        NavTab.USB_LOCAL -> ActiveFeatureMode.LOCAL_STORAGE
+        NavTab.BLUETOOTH -> ActiveFeatureMode.BLUETOOTH
+        else -> ActiveFeatureMode.YOUTUBE
+    }
+
+    /**
+     * Enforces strict single-feature exclusive operation:
+     * - LOCAL_STORAGE active -> shuts down YouTube playback/loading AND pauses/disconnects Bluetooth music.
+     * - YOUTUBE active       -> shuts down Local Storage playback AND pauses/disconnects Bluetooth music.
+     * - BLUETOOTH active     -> shuts down both Local Storage & YouTube completely AND releases AudioFocus
+     *                           so phone Bluetooth audio plays uninterrupted without 1-second focus cutoffs.
+     */
+    private fun activateExclusiveFeature(target: ActiveFeatureMode) {
+        val currentTrack = PlaybackCoordinator.state.value.currentTrack
+        val modeChanged = (target != activeFeatureMode)
+
+        when (target) {
+            ActiveFeatureMode.LOCAL_STORAGE -> {
+                if (modeChanged) {
+                    feedLoadJob?.cancel()
+                    feedLoadJob = null
+                }
+                btManager.deactivateBluetoothMode()
+                PlaybackCoordinator.setBluetoothExclusiveMode(false)
+
+                val isForeignTrack = currentTrack != null &&
+                    currentTrack.sourceType != SourceType.LOCAL_AUDIO &&
+                    currentTrack.sourceType != SourceType.LOCAL_VIDEO
+                if (isForeignTrack || (modeChanged && activeFeatureMode != ActiveFeatureMode.LOCAL_STORAGE)) {
+                    if (isVideoFullscreen) toggleVideoFullscreen()
+                    if (isForeignTrack) {
+                        PlaybackCoordinator.stopAndReleaseForModeSwitch(
+                            clearCurrentTrack = true,
+                            releaseAudioFocus = false
+                        )
+                        lastLoadedStageTrackId = null
+                    }
+                }
+            }
+            ActiveFeatureMode.YOUTUBE -> {
+                btManager.deactivateBluetoothMode()
+                PlaybackCoordinator.setBluetoothExclusiveMode(false)
+
+                val isForeignTrack = currentTrack != null &&
+                    currentTrack.sourceType != SourceType.YOUTUBE_VIDEO
+                if (isForeignTrack || (modeChanged && activeFeatureMode == ActiveFeatureMode.LOCAL_STORAGE)) {
+                    if (isVideoFullscreen) toggleVideoFullscreen()
+                    if (isForeignTrack) {
+                        PlaybackCoordinator.stopAndReleaseForModeSwitch(
+                            clearCurrentTrack = true,
+                            releaseAudioFocus = false
+                        )
+                        lastLoadedStageTrackId = null
+                    }
+                }
+            }
+            ActiveFeatureMode.BLUETOOTH -> {
+                if (isVideoFullscreen) toggleVideoFullscreen()
+                feedLoadJob?.cancel()
+                feedLoadJob = null
+
+                PlaybackCoordinator.setBluetoothExclusiveMode(true)
+                PlaybackCoordinator.stopAndReleaseForModeSwitch(
+                    clearCurrentTrack = true,
+                    releaseAudioFocus = true
+                )
+                lastLoadedStageTrackId = null
+                btManager.activateBluetoothMode()
+            }
+        }
+        activeFeatureMode = target
+    }
+
     private fun switchTab(tab: NavTab) {
+        val targetMode = navTabToFeatureMode(tab)
+        activateExclusiveFeature(targetMode)
+
         currentTab = tab
         openedPlaylistTitle = null
         if (tab == NavTab.YT_HOME) {
@@ -691,10 +807,6 @@ class MainActivity : AppCompatActivity() {
                 renderPlaybackUi(PlaybackCoordinator.state.value)
             }
             NavTab.BLUETOOTH -> {
-                // Pause internal USB/YouTube playback cleanly so phone Bluetooth audio plays without overlap
-                if (PlaybackCoordinator.state.value.isPlaying) {
-                    PlaybackCoordinator.togglePlayPause()
-                }
                 editSearch.setHint(R.string.search_hint_bt)
                 requestBluetoothPermissionIfNeeded()
                 btManager.refreshState()
@@ -707,6 +819,26 @@ class MainActivity : AppCompatActivity() {
                 renderPlaybackUi(PlaybackCoordinator.state.value)
             }
         }
+    }
+
+    private fun promptRemoveBluetoothDevice(deviceTrack: MediaTrack) {
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Xóa thiết bị Bluetooth?")
+            .setMessage(
+                "Xóa \"${deviceTrack.title}\" (${deviceTrack.uriOrVideoId}) khỏi danh sách đã ghép nối?\n\n" +
+                    "Thiết bị sẽ bị ngắt kết nối & hủy ghép nối. Bạn có thể ghép nối lại bất cứ lúc nào."
+            )
+            .setPositiveButton("Xóa thiết bị") { _, _ ->
+                btManager.removePairedDevice(deviceTrack.uriOrVideoId)
+                Toast.makeText(
+                    this,
+                    "Đã xóa \"${deviceTrack.title}\" khỏi danh sách Bluetooth",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            .setNegativeButton("Hủy", null)
+            .create()
+        dialog.show()
     }
 
     private fun requestBluetoothPermissionIfNeeded() {
@@ -766,9 +898,9 @@ class MainActivity : AppCompatActivity() {
 
         val connectedPhone = bt.connectedDeviceName
         txtAudioCockpitStatus.text = when {
-            connectedPhone != null && bt.isRemotePlaying -> "Đang phát qua Bluetooth · $connectedPhone"
+            connectedPhone != null && bt.isRemotePlaying -> "Đang phát Bluetooth · $connectedPhone"
             connectedPhone != null -> "Đã kết nối Bluetooth · $connectedPhone"
-            else -> "Nhạc Bluetooth từ điện thoại"
+            else -> "Bluetooth độc lập · Bộ nhớ & YouTube đã tắt"
         }
         txtNowTitle.text = when {
             bt.trackTitle.isNotBlank() -> bt.trackTitle
@@ -1091,6 +1223,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun onMediaItemTapped(item: MediaTrack) {
         if (item.sourceType == SourceType.BLUETOOTH_PHONE) {
+            activateExclusiveFeature(ActiveFeatureMode.BLUETOOTH)
             val ok = btManager.requestConnectDevice(item.uriOrVideoId)
             if (ok) {
                 Toast.makeText(this, "Đang kết nối Bluetooth A2DP tới ${item.title}...", Toast.LENGTH_SHORT).show()
@@ -1101,12 +1234,22 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (item.sourceType == SourceType.YOUTUBE_PLAYLIST) {
+            activateExclusiveFeature(ActiveFeatureMode.YOUTUBE)
             openedPlaylistTitle = item.title
             loadYouTubeSection(currentTab, customFeedKind = "playlist:${item.uriOrVideoId}")
             return
         }
+        val targetMode = if (item.sourceType == SourceType.YOUTUBE_VIDEO) {
+            ActiveFeatureMode.YOUTUBE
+        } else {
+            ActiveFeatureMode.LOCAL_STORAGE
+        }
+        activateExclusiveFeature(targetMode)
         Toast.makeText(this, "Đang phát: ${item.title}", Toast.LENGTH_SHORT).show()
-        val playableQueue = adapter.currentItems().filter { it.sourceType != SourceType.YOUTUBE_PLAYLIST }
+        val playableQueue = adapter.currentItems().filter {
+            it.sourceType != SourceType.YOUTUBE_PLAYLIST &&
+                it.sourceType != SourceType.BLUETOOTH_PHONE
+        }
         PlaybackCoordinator.startAndPlay(this, item, playableQueue)
     }
 
@@ -1114,6 +1257,23 @@ class MainActivity : AppCompatActivity() {
     private fun observePlaybackState() {
         uiScope.launch {
             PlaybackCoordinator.state.collectLatest { st ->
+                val tr = st.currentTrack
+                if (tr != null && !st.isPlaying && !st.isBuffering) {
+                    val isForeign = when (activeFeatureMode) {
+                        ActiveFeatureMode.LOCAL_STORAGE ->
+                            tr.sourceType != SourceType.LOCAL_AUDIO && tr.sourceType != SourceType.LOCAL_VIDEO
+                        ActiveFeatureMode.YOUTUBE ->
+                            tr.sourceType != SourceType.YOUTUBE_VIDEO
+                        ActiveFeatureMode.BLUETOOTH -> true
+                    }
+                    if (isForeign) {
+                        PlaybackCoordinator.stopAndReleaseForModeSwitch(
+                            clearCurrentTrack = true,
+                            releaseAudioFocus = (activeFeatureMode == ActiveFeatureMode.BLUETOOTH)
+                        )
+                        return@collectLatest
+                    }
+                }
                 renderPlaybackUi(st)
             }
         }
@@ -1198,8 +1358,26 @@ class MainActivity : AppCompatActivity() {
                 ThumbnailLoader.loadInto(imgStageCover, track)
             }
         } else {
+            videoStageGroup.visibility = View.GONE
+            playerView.visibility = View.GONE
+            audioCockpitGroup.visibility = View.VISIBLE
             stageEqView.setAnimating(false)
             stageSpectrumView.setAnimating(false)
+            if (lastLoadedStageTrackId != null) {
+                lastLoadedStageTrackId = null
+                ThumbnailLoader.loadAppLogoInto(imgStageCover)
+            }
+            if (currentTab == NavTab.USB_LOCAL) {
+                txtStageBadge.text = "BỘ NHỚ"
+                txtNowTitle.text = "Nhạc từ Bộ nhớ & USB"
+                txtNowSubtitle.text = "Chế độ độc lập · YouTube & Bluetooth đã tắt"
+                txtAudioCockpitStatus.text = "Sẵn sàng · Chạm bài hát MP3/MP4 để phát"
+            } else {
+                txtStageBadge.text = "YOUTUBE"
+                txtNowTitle.text = "YouTube trên LPTube Car"
+                txtNowSubtitle.text = "Chế độ độc lập · Bộ nhớ & Bluetooth đã tắt"
+                txtAudioCockpitStatus.text = "Sẵn sàng · Chạm video YouTube để phát"
+            }
         }
 
         val elapsedText = StorageScanner.formatDurationMs(st.positionMs)
@@ -1623,8 +1801,10 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == REQ_STORAGE_PERMS) {
             refreshLocalAndUsbMedia()
         } else if (requestCode == REQ_BT_PERMS) {
-            btManager.startListening()
-            btManager.refreshState()
+            if (activeFeatureMode == ActiveFeatureMode.BLUETOOTH) {
+                btManager.activateBluetoothMode()
+                btManager.refreshState()
+            }
         }
     }
 
@@ -1757,6 +1937,7 @@ class MainActivity : AppCompatActivity() {
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
                 }
+                activateExclusiveFeature(ActiveFeatureMode.LOCAL_STORAGE)
                 val track = StorageScanner.buildTrackFromPickedUri(this, uri)
                 PlaybackCoordinator.startAndPlay(this, track, listOf(track))
             }
@@ -1778,6 +1959,7 @@ class MainActivity : AppCompatActivity() {
     private fun handleIncomingFileIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
             val uri = intent.data ?: return
+            activateExclusiveFeature(ActiveFeatureMode.LOCAL_STORAGE)
             val track = StorageScanner.buildTrackFromPickedUri(this, uri)
             PlaybackCoordinator.startAndPlay(this, track, listOf(track))
         }

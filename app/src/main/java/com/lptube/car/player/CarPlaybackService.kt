@@ -46,6 +46,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+enum class ActiveFeatureMode {
+    LOCAL_STORAGE,
+    YOUTUBE,
+    BLUETOOTH
+}
+
 data class PlaybackUiState(
     val currentTrack: MediaTrack? = null,
     val queue: List<MediaTrack> = emptyList(),
@@ -66,6 +72,10 @@ object PlaybackCoordinator {
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
     @Volatile
+    var bluetoothExclusiveMode: Boolean = false
+        private set
+
+    @Volatile
     var serviceInstance: CarPlaybackService? = null
         internal set
 
@@ -76,7 +86,48 @@ object PlaybackCoordinator {
         _state.update(reducer)
     }
 
+    fun setBluetoothExclusiveMode(enabled: Boolean) {
+        bluetoothExclusiveMode = enabled
+    }
+
+    /**
+     * Stops ExoPlayer completely, cancels any pending YouTube stream resolution, optionally clears
+     * the loaded track/queue and abandons Android AudioFocus so Bluetooth A2DP or another exclusive
+     * feature can run with zero overlap or 1-second focus cutoffs.
+     */
+    fun stopAndReleaseForModeSwitch(
+        clearCurrentTrack: Boolean = true,
+        releaseAudioFocus: Boolean = true
+    ) {
+        serviceInstance?.stopAndReleaseAudio(clearCurrentTrack, releaseAudioFocus)
+        if (clearCurrentTrack) {
+            updateState {
+                it.copy(
+                    currentTrack = null,
+                    queue = emptyList(),
+                    currentIndex = 0,
+                    isPlaying = false,
+                    isBuffering = false,
+                    isDuckedByNav = false,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    errorMessage = null,
+                    qualityLabel = "Sẵn sàng"
+                )
+            }
+        } else {
+            updateState {
+                it.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    isDuckedByNav = false
+                )
+            }
+        }
+    }
+
     fun startAndPlay(context: Context, track: MediaTrack, queueContext: List<MediaTrack>) {
+        bluetoothExclusiveMode = false
         CarNetworkHelper.ensureInternetNetworkBound(context)
         val idx = queueContext.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         val finalQueue = if (queueContext.isEmpty()) listOf(track) else queueContext
@@ -195,9 +246,13 @@ class CarPlaybackService : MediaSessionService() {
         val player = buildCarOptimizedExoPlayer()
         exoPlayer = player
 
-        // Wrap ExoPlayer so Steering Wheel Controls (Next / Previous) always dispatch to our unified queue
+        // Wrap ExoPlayer so Steering Wheel Controls (Next / Previous) always dispatch to our unified queue,
+        // while yielding completely during exclusive Bluetooth mode so LPTube Car never hijacks BT AVRCP keys!
         val steeringWheelForwarder = object : ForwardingPlayer(player) {
             override fun getAvailableCommands(): Player.Commands {
+                if (PlaybackCoordinator.bluetoothExclusiveMode) {
+                    return Player.Commands.EMPTY
+                }
                 return super.getAvailableCommands()
                     .buildUpon()
                     .add(Player.COMMAND_SEEK_TO_NEXT)
@@ -208,6 +263,7 @@ class CarPlaybackService : MediaSessionService() {
             }
 
             override fun isCommandAvailable(command: Int): Boolean {
+                if (PlaybackCoordinator.bluetoothExclusiveMode) return false
                 if (command == Player.COMMAND_SEEK_TO_NEXT ||
                     command == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM ||
                     command == Player.COMMAND_SEEK_TO_PREVIOUS ||
@@ -218,10 +274,35 @@ class CarPlaybackService : MediaSessionService() {
                 return super.isCommandAvailable(command)
             }
 
-            override fun seekToNext() = skipRelative(1)
-            override fun seekToNextMediaItem() = skipRelative(1)
-            override fun seekToPrevious() = skipRelative(-1)
-            override fun seekToPreviousMediaItem() = skipRelative(-1)
+            override fun play() {
+                if (PlaybackCoordinator.bluetoothExclusiveMode) return
+                super.play()
+            }
+
+            override fun pause() {
+                if (PlaybackCoordinator.bluetoothExclusiveMode) return
+                super.pause()
+            }
+
+            override fun seekToNext() {
+                if (PlaybackCoordinator.bluetoothExclusiveMode) return
+                skipRelative(1)
+            }
+
+            override fun seekToNextMediaItem() {
+                if (PlaybackCoordinator.bluetoothExclusiveMode) return
+                skipRelative(1)
+            }
+
+            override fun seekToPrevious() {
+                if (PlaybackCoordinator.bluetoothExclusiveMode) return
+                skipRelative(-1)
+            }
+
+            override fun seekToPreviousMediaItem() {
+                if (PlaybackCoordinator.bluetoothExclusiveMode) return
+                skipRelative(-1)
+            }
         }
 
         val sessionActivityPi = PendingIntent.getActivity(
@@ -306,7 +387,9 @@ class CarPlaybackService : MediaSessionService() {
 
         return ExoPlayer.Builder(this)
             .setLoadControl(loadControl)
-            .setHandleAudioBecomingNoisy(true)
+            // Keep false on Car Head Units: BT A2DP/HFP route transitions frequently broadcast
+            // AUDIO_BECOMING_NOISY which would otherwise stop local/YouTube music after 1 second.
+            .setHandleAudioBecomingNoisy(false)
             .build()
             .apply {
                 applyVideoTrackDisableState(this, stateStore.audioOnlyMode)
@@ -377,7 +460,48 @@ class CarPlaybackService : MediaSessionService() {
             }
     }
 
+    fun stopAndReleaseAudio(clearCurrentTrack: Boolean, releaseAudioFocus: Boolean) {
+        resolveJob?.cancel()
+        resolveJob = null
+        resumeAfterTransientFocusLoss = false
+
+        exoPlayer?.let { player ->
+            player.playWhenReady = false
+            player.pause()
+            player.stop()
+            if (clearCurrentTrack) {
+                player.clearMediaItems()
+            }
+        }
+        if (clearCurrentTrack) {
+            queue.clear()
+            currentIndex = 0
+        }
+        if (releaseAudioFocus) {
+            abandonCarAudioFocus()
+        }
+        PlaybackCoordinator.updateState {
+            if (clearCurrentTrack) {
+                it.copy(
+                    currentTrack = null,
+                    queue = emptyList(),
+                    currentIndex = 0,
+                    isPlaying = false,
+                    isBuffering = false,
+                    isDuckedByNav = false,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    errorMessage = null,
+                    qualityLabel = "Sẵn sàng"
+                )
+            } else {
+                it.copy(isPlaying = false, isBuffering = false, isDuckedByNav = false)
+            }
+        }
+    }
+
     fun playTrackFromQueue(track: MediaTrack, queueContext: List<MediaTrack>) {
+        PlaybackCoordinator.setBluetoothExclusiveMode(false)
         queue.clear()
         if (queueContext.isEmpty()) {
             queue.add(track)
@@ -396,13 +520,14 @@ class CarPlaybackService : MediaSessionService() {
     }
 
     fun togglePlayPause() {
+        if (PlaybackCoordinator.bluetoothExclusiveMode) return
         val player = exoPlayer ?: return
         if (player.isPlaying) {
             player.pause()
         } else {
             if (player.playbackState == Player.STATE_IDLE && queue.isNotEmpty()) {
                 loadCurrentTrack(startPositionMs = PlaybackCoordinator.state.value.positionMs, autoPlay = true)
-            } else {
+            } else if (queue.isNotEmpty()) {
                 requestCarAudioFocus()
                 player.play()
             }
@@ -565,6 +690,12 @@ class CarPlaybackService : MediaSessionService() {
                     )
                 }
             }.onSuccess { resolved ->
+                // Guard against race condition if user switched to Local or Bluetooth while resolving
+                if (PlaybackCoordinator.bluetoothExclusiveMode ||
+                    queue.getOrNull(currentIndex)?.id != track.id
+                ) {
+                    return@launch
+                }
                 activeUserAgent = resolved.userAgent
                 val metadata = MediaMetadata.Builder()
                     .setTitle(track.title)

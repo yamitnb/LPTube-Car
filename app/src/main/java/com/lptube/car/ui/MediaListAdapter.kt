@@ -14,7 +14,8 @@ import com.lptube.car.data.SourceType
 
 class MediaListAdapter(
     private val onTrackClicked: (MediaTrack) -> Unit,
-    private val onDownloadClicked: (MediaTrack) -> Unit
+    private val onDownloadClicked: (MediaTrack) -> Unit,
+    private val onDeleteClicked: (MediaTrack) -> Unit = {}
 ) : RecyclerView.Adapter<MediaListAdapter.TrackViewHolder>() {
 
     private val items = ArrayList<MediaTrack>()
@@ -67,7 +68,15 @@ class MediaListAdapter(
     override fun onBindViewHolder(holder: TrackViewHolder, position: Int) {
         val item = items[position]
         val active = (item.id == activeTrackId)
-        holder.bind(item, active, active && isActivePlaying, accentColor, onTrackClicked, onDownloadClicked)
+        holder.bind(
+            item,
+            active,
+            active && isActivePlaying,
+            accentColor,
+            onTrackClicked,
+            onDownloadClicked,
+            onDeleteClicked
+        )
     }
 
     override fun getItemCount(): Int = items.size
@@ -81,6 +90,7 @@ class MediaListAdapter(
         private val txtDuration: TextView = itemView.findViewById(R.id.txtItemDuration)
         private val txtBadge: TextView = itemView.findViewById(R.id.txtItemBadge)
         private val btnDownload: ImageButton = itemView.findViewById(R.id.btnItemDownload)
+        private val btnDelete: ImageButton = itemView.findViewById(R.id.btnItemDelete)
 
         fun bind(
             track: MediaTrack,
@@ -88,7 +98,8 @@ class MediaListAdapter(
             isAnimatingEq: Boolean,
             accentColor: Int,
             onClick: (MediaTrack) -> Unit,
-            onDownload: (MediaTrack) -> Unit
+            onDownload: (MediaTrack) -> Unit,
+            onDelete: (MediaTrack) -> Unit
         ) {
             root.setBackgroundResource(
                 if (isActive) R.drawable.bg_track_item_active else R.drawable.bg_track_item
@@ -110,14 +121,26 @@ class MediaListAdapter(
             }
 
             val isYtVideo = track.sourceType == SourceType.YOUTUBE_VIDEO
-            if (isYtVideo && !track.isLive) {
-                txtBadge.visibility = View.GONE
-                btnDownload.visibility = View.VISIBLE
-                btnDownload.setOnClickListener { onDownload(track) }
-            } else {
-                btnDownload.visibility = View.GONE
-                txtBadge.visibility = View.VISIBLE
-                txtBadge.text = track.badgeLabel
+            val isBtPhone = track.sourceType == SourceType.BLUETOOTH_PHONE
+            when {
+                isYtVideo && !track.isLive -> {
+                    txtBadge.visibility = View.GONE
+                    btnDelete.visibility = View.GONE
+                    btnDownload.visibility = View.VISIBLE
+                    btnDownload.setOnClickListener { onDownload(track) }
+                }
+                isBtPhone -> {
+                    txtBadge.visibility = View.GONE
+                    btnDownload.visibility = View.GONE
+                    btnDelete.visibility = View.VISIBLE
+                    btnDelete.setOnClickListener { onDelete(track) }
+                }
+                else -> {
+                    btnDownload.visibility = View.GONE
+                    btnDelete.visibility = View.GONE
+                    txtBadge.visibility = View.VISIBLE
+                    txtBadge.text = track.badgeLabel
+                }
             }
 
             ThumbnailLoader.loadInto(imgThumb, track)
