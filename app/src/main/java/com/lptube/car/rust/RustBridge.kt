@@ -53,6 +53,21 @@ data class NativeDownloadProgress(
     val percent: Int
 )
 
+data class UpdateApkAsset(
+    val name: String,
+    val downloadUrl: String,
+    val sizeBytes: Long
+)
+
+data class GitHubReleaseInfo(
+    val tagName: String,
+    val releaseName: String,
+    val notes: String,
+    val publishedAt: String,
+    val htmlUrl: String,
+    val assets: List<UpdateApkAsset>
+)
+
 object RustBridge {
     @Volatile
     private var libraryLoaded = false
@@ -276,6 +291,64 @@ object RustBridge {
         }
     }
 
+    suspend fun checkAppUpdate(repoSlug: String): Result<GitHubReleaseInfo> =
+        withContext(Dispatchers.IO) {
+            if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
+            parseEnvelope(jniCheckAppUpdate(repoSlug)) { d ->
+                val assetsArr = d.optJSONArray("assets")
+                val assets = ArrayList<UpdateApkAsset>()
+                if (assetsArr != null) {
+                    for (i in 0 until assetsArr.length()) {
+                        val a = assetsArr.optJSONObject(i) ?: continue
+                        val name = a.optString("name", "")
+                        val url = a.optString("downloadUrl", "")
+                        if (name.isNotBlank() && url.isNotBlank()) {
+                            assets.add(
+                                UpdateApkAsset(
+                                    name = name,
+                                    downloadUrl = url,
+                                    sizeBytes = a.optLong("size", 0L)
+                                )
+                            )
+                        }
+                    }
+                }
+                GitHubReleaseInfo(
+                    tagName = d.optString("tagName", ""),
+                    releaseName = d.optString("releaseName", ""),
+                    notes = d.optString("notes", ""),
+                    publishedAt = d.optString("publishedAt", ""),
+                    htmlUrl = d.optString("htmlUrl", ""),
+                    assets = assets
+                )
+            }
+        }
+
+    suspend fun downloadAppUpdate(url: String, destPath: String): Result<Long> =
+        withContext(Dispatchers.IO) {
+            if (!initialized) return@withContext Result.failure(IllegalStateException(notReadyMsg()))
+            parseEnvelope(jniDownloadAppUpdate(url, destPath)) { d ->
+                d.optLong("bytes", 0L)
+            }
+        }
+
+    fun getUpdateDownloadProgress(): NativeDownloadProgress {
+        if (!initialized) return NativeDownloadProgress(0L, 0L, 0)
+        return parseEnvelope(jniGetUpdateProgress()) { d ->
+            NativeDownloadProgress(
+                downloadedBytes = d.optLong("downloadedBytes", 0L),
+                totalBytes = d.optLong("totalBytes", 0L),
+                percent = d.optInt("percent", 0)
+            )
+        }.getOrDefault(NativeDownloadProgress(0L, 0L, 0))
+    }
+
+    fun cancelAppUpdateDownload() {
+        if (initialized) {
+            jniCancelAppUpdate()
+        }
+    }
+
     fun openNativeStream(
         url: String,
         userAgent: String,
@@ -436,6 +509,18 @@ object RustBridge {
 
     @JvmStatic
     private external fun jniCancelDownload()
+
+    @JvmStatic
+    private external fun jniCheckAppUpdate(repoSlug: String): String
+
+    @JvmStatic
+    private external fun jniDownloadAppUpdate(url: String, destPath: String): String
+
+    @JvmStatic
+    private external fun jniGetUpdateProgress(): String
+
+    @JvmStatic
+    private external fun jniCancelAppUpdate()
 
     @JvmStatic
     private external fun jniFetchBytes(url: String): ByteArray?

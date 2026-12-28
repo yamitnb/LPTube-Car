@@ -2,6 +2,7 @@ pub mod auth;
 pub mod downloader;
 pub mod innertube;
 pub mod streamer;
+pub mod updater;
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
@@ -19,6 +20,7 @@ use tokio::runtime::{Builder, Runtime};
 use crate::auth::AuthManager;
 use crate::downloader::DownloadTracker;
 use crate::streamer::StreamManager;
+use crate::updater::UpdateDownloadTracker;
 
 struct CoreContext {
     runtime: Runtime,
@@ -31,6 +33,7 @@ struct CoreContext {
     auth: AuthManager,
     streamer: StreamManager,
     downloader: DownloadTracker,
+    update_downloader: UpdateDownloadTracker,
 }
 
 impl CoreContext {
@@ -107,6 +110,7 @@ fn init_core_internal(storage_path: PathBuf) -> Result<&'static CoreContext, Str
             auth: AuthManager::new(storage_path),
             streamer: StreamManager::new(),
             downloader: DownloadTracker::new(),
+            update_downloader: UpdateDownloadTracker::new(),
         })
     });
     res.as_ref().map_err(|e| e.clone())
@@ -571,6 +575,86 @@ pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniCancelDownload(
 ) {
     if let Ok(ctx) = core() {
         ctx.downloader.cancel();
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniCheckAppUpdate(
+    mut env: JNIEnv,
+    _class: JClass,
+    repo_slug: JString,
+) -> jstring {
+    let repo = jstr_to_rust(&mut env, repo_slug);
+    let resp = match core() {
+        Ok(ctx) => ctx.runtime.block_on(async {
+            match updater::fetch_latest_release(ctx.primary_http(), &repo).await {
+                Ok(info) => json_ok(info),
+                Err(_) => {
+                    let (alt, is_v4) = ctx.alternate_http();
+                    match updater::fetch_latest_release(alt, &repo).await {
+                        Ok(info) => {
+                            ctx.mark_preferred_v4(is_v4);
+                            json_ok(info)
+                        }
+                        Err(e) => json_err(e),
+                    }
+                }
+            }
+        }),
+        Err(e) => json_err(e),
+    };
+    rust_to_jstr(&mut env, &resp)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniDownloadAppUpdate(
+    mut env: JNIEnv,
+    _class: JClass,
+    url: JString,
+    dest_path: JString,
+) -> jstring {
+    let u = jstr_to_rust(&mut env, url);
+    let dst = PathBuf::from(jstr_to_rust(&mut env, dest_path));
+    let resp = match core() {
+        Ok(ctx) => match ctx.runtime.block_on(updater::download_apk_to_file(
+            &u,
+            &dst,
+            &ctx.update_downloader,
+        )) {
+            Ok(bytes_written) => json_ok(json!({ "bytes": bytes_written })),
+            Err(e) => json_err(e),
+        },
+        Err(e) => json_err(e),
+    };
+    rust_to_jstr(&mut env, &resp)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniGetUpdateProgress(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let resp = match core() {
+        Ok(ctx) => {
+            let (downloaded, total, percent) = ctx.update_downloader.progress();
+            json_ok(json!({
+                "downloadedBytes": downloaded,
+                "totalBytes": total,
+                "percent": percent
+            }))
+        }
+        Err(e) => json_err(e),
+    };
+    rust_to_jstr(&mut env, &resp)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_lptube_car_rust_RustBridge_jniCancelAppUpdate(
+    _env: JNIEnv,
+    _class: JClass,
+) {
+    if let Ok(ctx) = core() {
+        ctx.update_downloader.cancel();
     }
 }
 

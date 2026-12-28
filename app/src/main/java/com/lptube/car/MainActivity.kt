@@ -42,6 +42,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.lptube.car.data.AppUpdateManager
 import com.lptube.car.data.CarThemePalette
 import com.lptube.car.data.CarWallpaperStyle
 import com.lptube.car.data.MediaTrack
@@ -59,6 +60,7 @@ import com.lptube.car.player.PlaybackUiState
 import com.lptube.car.rust.GoogleAuthStatus
 import com.lptube.car.rust.RustBridge
 import com.lptube.car.ui.AmbientGlowHelper
+import com.lptube.car.ui.AppUpdateDialog
 import com.lptube.car.ui.CarBackdropView
 import com.lptube.car.ui.DownloadChoiceDialog
 import com.lptube.car.ui.EqualizerBarsView
@@ -151,6 +153,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtCodecHud: TextView
     private lateinit var imgGoogleAvatar: ImageView
     private lateinit var dotAccountSignedIn: View
+    private lateinit var dotUpdateAvailable: View
 
     private lateinit var navUsb: View
     private lateinit var navYtHome: View
@@ -235,6 +238,8 @@ class MainActivity : AppCompatActivity() {
         observePlaybackState()
         observeBluetoothState()
         observeDownloadState()
+        observeAppUpdateState()
+        scheduleStartupUpdateCheck()
         OfflineDownloadManager.onLibraryUpdated = { refreshLocalAndUsbMedia() }
         handleIncomingFileIntent(intent)
     }
@@ -355,6 +360,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         authStatus?.let { updateAccountButtonText(it) }
+        dotUpdateAvailable.visibility =
+            if (AppUpdateManager.state.value.updateInfo?.isUpdateAvailable == true) View.VISIBLE else View.GONE
         val dl = OfflineDownloadManager.state.value
         txtDownloadHud.visibility = if (dl.isDownloading) View.VISIBLE else View.GONE
         if (dl.isDownloading) txtDownloadHud.text = dl.statusBadge
@@ -386,6 +393,7 @@ class MainActivity : AppCompatActivity() {
         txtCodecHud = findViewById(R.id.txtCodecHud)
         imgGoogleAvatar = findViewById(R.id.imgGoogleAvatar)
         dotAccountSignedIn = findViewById(R.id.dotAccountSignedIn)
+        dotUpdateAvailable = findViewById(R.id.dotUpdateAvailable)
 
         navUsb = findViewById(R.id.navUsb)
         navYtHome = findViewById(R.id.navYtHome)
@@ -511,6 +519,7 @@ class MainActivity : AppCompatActivity() {
         navBluetooth.setOnClickListener { switchTab(NavTab.BLUETOOTH) }
 
         findViewById<View>(R.id.btnGoogleAccount).setOnClickListener { openGoogleQrDialog() }
+        findViewById<View>(R.id.btnAppUpdate).setOnClickListener { openAppUpdateDialog(autoCheck = true) }
 
         findViewById<View>(R.id.btnRescanStorage).setOnClickListener {
             triggerManualOfflineScan()
@@ -1645,6 +1654,39 @@ class MainActivity : AppCompatActivity() {
                 loadYouTubeSection(NavTab.YT_HOME)
             }
         }.show()
+    }
+
+    private fun openAppUpdateDialog(autoCheck: Boolean) {
+        AppUpdateDialog(this, autoCheckOnOpen = autoCheck).show()
+    }
+
+    private fun observeAppUpdateState() {
+        uiScope.launch {
+            AppUpdateManager.state.collectLatest { st ->
+                val hasUpdate = st.updateInfo?.isUpdateAvailable == true
+                dotUpdateAvailable.visibility = if (hasUpdate) View.VISIBLE else View.GONE
+            }
+        }
+    }
+
+    private fun scheduleStartupUpdateCheck() {
+        AppUpdateManager.cleanupOldUpdateApks(this)
+        if (!AppUpdateManager.shouldRunSilentStartupCheck(this)) return
+        uiScope.launch {
+            delay(3200L)
+            if (isFinishing || isDestroyed) return@launch
+            AppUpdateManager.checkForUpdate(this@MainActivity, silent = true)
+                .onSuccess { info ->
+                    if (info.isUpdateAvailable &&
+                        !AppUpdateManager.isVersionDismissed(this@MainActivity, info.latestTag) &&
+                        !isFinishing &&
+                        !isDestroyed &&
+                        !isVideoFullscreen
+                    ) {
+                        openAppUpdateDialog(autoCheck = false)
+                    }
+                }
+        }
     }
 
     private fun syncGoogleAuthBadge() {

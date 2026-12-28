@@ -87,9 +87,10 @@ jobs:
           SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           SECRET_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
         run: |
-          KS_FILE="$RUNNER_TEMP/lptube-release.jks"
+          KS_FILE="$RUNNER_TEMP/lptube-release.p12"
           if [ -n "$SECRET_KS_B64" ]; then
-            echo "$SECRET_KS_B64" | base64 --decode > "$KS_FILE"
+            printf '%s' "$SECRET_KS_B64" | tr -d '\r\n ' | base64 --decode > "$KS_FILE"
+            keytool -list -keystore "$KS_FILE" -storepass "$SECRET_KS_PASS" -alias "$SECRET_KEY_ALIAS" >/dev/null
             echo "KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
             echo "KEYSTORE_PASSWORD=$SECRET_KS_PASS" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
@@ -153,6 +154,6 @@ jobs:
             gh release upload "${GITHUB_REF_NAME}" dist/*.apk --clobber
           else
             gh release create "${GITHUB_REF_NAME}" dist/*.apk \
-              --title "LPTube Car ${GITHUB_REF_NAME} (Sport Red)" \
+              --title "LPTube Car ${GITHUB_REF_NAME}" \
               --generate-notes
           fi

@@ -1,40 +1,36 @@
-# LPTube Car — Sport Red Edition
+# LPTube Car — Ứng Dụng Giải Trí Nhạc & Video Cho Màn Hình Android Ô Tô
 
-Ứng dụng giải trí âm thanh & video siêu nhẹ chuyên dụng cho **Màn hình Android trên ô tô** (hỗ trợ đầy đủ từ **Android 6.0 API 23** cấu hình thấp RAM 1–2 GB đến **Android 15**):
-
-- **Nghe nhạc & xem video Offline từ cổng USB / Bộ nhớ xe:** Quét tự động `MP3, M4A, FLAC, WAV, MP4, MKV` trên cả bộ nhớ trong và USB cắm hộc xe (`/storage/udisk*`, USB OTG), tự cập nhật khi cắm/rút USB.
-- **Kết nối & Đăng nhập Google cho YouTube bằng Mã QR:** Quét QR bằng điện thoại trong 5 giây (không cần CH Play / Google Play Services trên đầu xe) để đồng bộ **Đề xuất riêng, Kênh đăng ký, Playlist cá nhân & Lịch sử xem**, đồng thời chống chặn SIM 4G trên ô tô.
-- **Chế độ `Chỉ Nhạc` (Audio-Only) tiết kiệm 85% Data 4G & mát đầu xe:** Gạt 1 chạm để chỉ tải luồng âm thanh `M4A 128kbps` cho YouTube hoặc tắt bộ giải mã hình ảnh đối với file `MP4`.
-- **Tải Nhạc & Video YouTube về Bộ Nhớ Xe nghe/xem Offline:** Nút **Tải về** ngay trên từng kết quả YouTube và trên khung đang phát (chọn 1 chạm: *Nhạc M4A*, *Video MP4 360p* hoặc *Video MP4 720p HD* tự động ghép hình H.264 + tiếng AAC bằng `MediaMuxer` gốc, lưu thẳng vào mục **Đã tải** trong *USB & Máy*).
-- **Tối ưu thực chiến cho tài xế ô tô:**
-  - Giao diện **Sport Red Ambient Cockpit** nền tối OLED chống chói ban đêm, nút bấm lớn dễ chạm khi lái, thanh tua sóng âm `Waveform` và ánh sáng nền tự đổi theo ảnh bìa bài hát (`0% GPU Shader`).
-  - Hỗ trợ **Chia đôi màn hình 50/50 với Bản đồ** (*VietMap / Google Maps / Navitel*) không bị dừng hình khi chạm sang cửa sổ bản đồ.
-  - Tự động **hạ nhỏ âm lượng nhạc xuống 25% (Audio Ducking)** khi Bản đồ đọc cảnh báo tốc độ, tự nâng lại 100% sau khi đọc xong.
-  - Nhận đầy đủ **Phím bấm Vô lăng (SWC)** (*Qua bài, Lùi bài, Phát/Tạm dừng*) và **Tự động phát tiếp khi đề nổ máy xe**.
+Ứng dụng nghe nhạc & xem video siêu nhẹ chuyên dụng cho **màn hình Android trên ô tô**, tương thích toàn diện từ **Android 6.0 (API 23)** cấu hình thấp RAM 1–2 GB đến **Android 15 (API 35)**, với lõi mạng **Rust TLS (`rustls`)** chống lỗi chứng chỉ cũ trên đầu xe đời thấp.
 
 ---
 
-## Cách Tự Động Build File `.APK` Qua GitHub Actions
+## 📥 Tải File APK Mới Nhất (Cài Trực Tiếp Lên Màn Hình Ô Tô)
 
-Dự án đã tích hợp sẵn workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) tự động biên dịch lõi Rust (`liblptube_core.so` với NDK API 23) và ký số (v1 + v2 Signature cho Android 6.0+) trên máy chủ GitHub mà không cần cài Android Studio vào máy tính.
+> Các liên kết dưới đây luôn tự động trỏ tới **phiên bản phát hành mới nhất** trên GitHub Releases:
 
-### Bước 1: Đẩy mã nguồn lên GitHub
-Mở PowerShell tại thư mục dự án và chạy:
+| Phiên bản APK | Phù hợp với thiết bị | Dung lượng | Tải ngay |
+| :--- | :--- | :---: | :---: |
+| **Universal (Khuyên dùng)** | Cài được cho **mọi màn hình Android ô tô** (32-bit, 64-bit, Intel) | ~9.2 MB | [⬇️ Tải `LPTube-Car-universal.apk`](https://github.com/yamitnb/LPTube-Car/releases/latest/download/LPTube-Car-universal.apk) |
+| **ARM64 (`arm64-v8a`)** | Đầu Android 64-bit đời mới (Zestech, OledPro, Teyes, Gotech, UIS7862...) | ~5.4 MB | [⬇️ Tải `LPTube-Car-arm64-v8a.apk`](https://github.com/yamitnb/LPTube-Car/releases/latest/download/LPTube-Car-arm64-v8a.apk) |
+| **ARM32 (`armeabi-v7a`)** | Đầu Android 6.0 – 9.0 chip 32-bit cấu hình nhẹ RAM 1–2 GB | ~5.0 MB | [⬇️ Tải `LPTube-Car-armeabi-v7a-android6.apk`](https://github.com/yamitnb/LPTube-Car/releases/latest/download/LPTube-Car-armeabi-v7a-android6.apk) |
+| **Intel x86_64** | Đầu Android Intel / Giả lập 64-bit | ~5.4 MB | [⬇️ Tải `LPTube-Car-x86_64-intel-car.apk`](https://github.com/yamitnb/LPTube-Car/releases/latest/download/LPTube-Car-x86_64-intel-car.apk) |
+| **Intel x86** | Đầu Android Intel 32-bit | ~5.3 MB | [⬇️ Tải `LPTube-Car-x86-intel-car.apk`](https://github.com/yamitnb/LPTube-Car/releases/latest/download/LPTube-Car-x86-intel-car.apk) |
 
-```powershell
-git init
-git add .
-git commit -m "Initial release: LPTube Car Sport Red"
-git branch -M main
-git remote add origin https://github.com/<TEN_GITHUB_CUA_BAN>/LPTube-Car.git
-git push -u origin main
-```
+👉 Xem toàn bộ lịch sử phiên bản & ghi chú cập nhật tại: **[GitHub Releases](https://github.com/yamitnb/LPTube-Car/releases)**
 
-### Bước 2: Tải file `.apk` cài lên màn hình ô tô
-1. Mở trang GitHub repository của bạn → vào tab **Actions**.
-2. Bấm vào lượt chạy **Build LPTube Car APK** vừa hoàn tất (dấu tích xanh).
-3. Cuộn xuống mục **Artifacts** → tải gói **`LPTube-Car-APK`** (bên trong gồm 3 file):
-   - **`LPTube-Car-universal.apk`** *(Khuyên dùng)*: Cài được cho mọi loại màn hình Android ô tô (cả chip 32-bit lẫn 64-bit).
-   - **`LPTube-Car-armeabi-v7a-android6.apk`**: Bản siêu gọn (~6 MB) tối ưu riêng cho đầu Android 6.0 / 8.1 chip 32-bit RAM 1–2 GB.
-   - **`LPTube-Car-arm64-v8a.apk`**: Bản siêu gọn (~7 MB) tối ưu riêng cho đầu Android 10+ chip 64-bit đời mới.
-4. Chép file `.apk` vào USB, cắm vào cổng USB của màn hình ô tô và mở *Quản lý File* trên xe để cài đặt.
+---
+
+## ✨ Tính Năng Nổi Bật
+
+- **🔄 Cập nhật trực tiếp trong ứng dụng (Update In-App):** Tự kiểm tra phiên bản mới từ GitHub Releases qua Rust TLS (chạy tốt cả Android 6), tự chọn đúng file APK nhẹ nhất theo chip đầu xe (~5 MB), tải ngay trong app có thanh `%` tiến trình và bấm **Cài Đặt Ngay** để nâng cấp đè mà không mất tài khoản hay danh sách nhạc.
+- **🎯 Chế độ độc lập 1 tính năng tại một thời điểm:** Dùng **USB & Bộ Nhớ** sẽ tự tắt YouTube & Bluetooth; dùng **YouTube** tự tắt Bộ nhớ & Bluetooth; dùng **Bluetooth** tự dừng hẳn Bộ nhớ & YouTube đồng thời nhả hoàn toàn `AudioFocus` để nhạc từ điện thoại phát mượt mà không bị ngắt.
+- **💾 Nghe nhạc & xem video Offline (USB / Bộ nhớ xe):** Quét tự động `MP3, M4A, FLAC, WAV, OGG, OPUS, MP4, MKV, AVI, MOV` trên cả bộ nhớ trong lẫn USB OTG, có trình duyệt chọn thư mục trực tiếp trong app và hiển thị ảnh bìa gốc của bài nhạc (mặc định logo LP nếu bài không có ảnh).
+- **▶️ YouTube + Đăng nhập Google bằng Mã QR:** Quét QR bằng điện thoại trong 5 giây (không cần CH Play) để đồng bộ **Dành cho bạn, Kênh đăng ký, Video đã thích, Lịch sử xem & Playlist**; hỗ trợ chế độ **Chỉ Nhạc (Audio-Only)** tiết kiệm 85% 4G, **Toàn màn hình Video 100% + Zoom 2 ngón (1.0x–2.5x)** và **Tải nhạc/video về bộ nhớ xem Offline** (`M4A / 360p / 720p`).
+- **📱 Nhạc Bluetooth từ điện thoại:** Hiển thị danh sách điện thoại đã ghép nối, kết nối âm thanh A2DP, điều khiển qua bài/dừng phát và **xóa/hủy ghép nối thiết bị Bluetooth** trực tiếp khỏi danh sách.
+- **🚘 Tối ưu thực chiến cho màn hình ô tô:** Giao diện sáng theo bộ nhận diện thương hiệu **LP**, tự thích ứng mọi tỉ lệ màn hình (`800×480` → `1024×600` → `1280×720` → `1920×720` → `2K QLED`), hỗ trợ **Chia đôi màn hình 50/50 với Bản đồ**, **Audio Ducking 25%** khi bản đồ đọc chỉ dẫn và đầy đủ **Phím bấm Vô lăng (SWC)**.
+
+---
+
+## ⚙️ Tự Động Build & Ký APK Qua GitHub Actions
+
+Workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) tự động biên dịch lõi Rust (`liblptube_core.so`, NDK API 23 cho 4 kiến trúc CPU), chạy kiểm thử, ký số APK (v1 + v2 cho Android 6–15) và phát hành bản Release mỗi khi đẩy tag `v*`.

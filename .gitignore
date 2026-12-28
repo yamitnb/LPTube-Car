@@ -13,5 +13,7 @@ local.properties
 # Keystore secrets & local APK dist folder
 *.jks
 *.keystore
+*.p12
+keystore/
 dist/
 

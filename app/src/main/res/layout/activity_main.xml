@@ -947,6 +947,32 @@
                             android:background="@drawable/bg_dot_online"
                             android:visibility="gone" />
                     </FrameLayout>
+
+                    <FrameLayout
+                        android:id="@+id/btnAppUpdate"
+                        android:layout_width="@dimen/dock_item_height"
+                        android:layout_height="@dimen/dock_item_height"
+                        android:layout_marginStart="5dp"
+                        android:background="@drawable/bg_avatar_circle_btn"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <ImageView
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:contentDescription="Cập nhật ứng dụng"
+                            android:padding="6dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_app_update" />
+
+                        <View
+                            android:id="@+id/dotUpdateAvailable"
+                            android:layout_width="9dp"
+                            android:layout_height="9dp"
+                            android:layout_gravity="top|end"
+                            android:background="@drawable/bg_dot_rose"
+                            android:visibility="gone" />
+                    </FrameLayout>
                 </LinearLayout>
             </HorizontalScrollView>
         </LinearLayout>

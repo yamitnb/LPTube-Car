@@ -13,8 +13,8 @@ android {
         // targetSdk 28 unlocks full direct /sdcard & USB filesystem access on Android 6-10 Car Head Units
         // while installing cleanly on Android 11-15+ without Play Store Scoped Storage lockouts.
         targetSdk = 28
-        versionCode = 12
-        versionName = "1.9.0"
+        versionCode = 13
+        versionName = "2.0.0"
     }
 
     splits {
